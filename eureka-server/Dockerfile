@@ -13,5 +13,5 @@ USER spring:spring
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8761
-ENV JAVA_OPTS="-XX:+UseG1GC -XX:+UseStringDeduplication"
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+ENV JAVA_OPTS="-XX:+UseG1GC -XX:+UseStringDeduplication -XX:MaxRAMPercentage=75.0"
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

@@ -1,27 +1,33 @@
 package com.example.attemptservice.service;
 
-import com.example.attemptservice.client.AuthServiceClient;
-import com.example.attemptservice.dto.DashboardResponse;
-import com.example.attemptservice.dto.LeaderboardResponse;
 import com.example.attemptservice.dto.AttemptRequest;
 import com.example.attemptservice.dto.AttemptResponse;
+import com.example.attemptservice.dto.DashboardResponse;
+import com.example.attemptservice.dto.LeaderboardResponse;
+import com.example.attemptservice.client.AuthServiceClient;
 import com.example.attemptservice.entity.QuizAttempt;
 import com.example.attemptservice.repository.QuizAttemptRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
 
 @Service
 public class AttemptService {
 
+    private static final Logger log = LoggerFactory.getLogger(AttemptService.class);
+    private static final int LEADERBOARD_LIMIT = 10;
+
     private final QuizAttemptRepository attemptRepository;
     private final LeaderboardCacheService leaderboardCacheService;
     private final AuthServiceClient authServiceClient;
 
-    public AttemptService(QuizAttemptRepository attemptRepository, 
+    public AttemptService(QuizAttemptRepository attemptRepository,
                           LeaderboardCacheService leaderboardCacheService,
                           AuthServiceClient authServiceClient) {
         this.attemptRepository = attemptRepository;
@@ -30,9 +36,14 @@ public class AttemptService {
     }
 
     public AttemptResponse saveAttempt(AttemptRequest request) {
+        if (request.getTotalQuestions() == null || request.getTotalQuestions() <= 0) {
+            throw new IllegalArgumentException("totalQuestions must be greater than 0");
+        }
+        if (request.getScore() == null || request.getScore() < 0 || request.getScore() > request.getTotalQuestions()) {
+            throw new IllegalArgumentException("score must be between 0 and totalQuestions");
+        }
 
         QuizAttempt attempt = new QuizAttempt();
-
         attempt.setUserId(request.getUserId());
         attempt.setQuizId(request.getQuizId());
         attempt.setScore(request.getScore());
@@ -41,39 +52,36 @@ public class AttemptService {
 
         QuizAttempt savedAttempt = attemptRepository.save(attempt);
 
-        // Update Redis real-time leaderboard cache
+        // Update Redis leaderboard cache only if already initialized (avoids partial-cache poisoning)
         try {
-            leaderboardCacheService.updateScore(savedAttempt.getUserId(), (long) savedAttempt.getScore());
+            if (leaderboardCacheService.hasLeaderboard()) {
+                leaderboardCacheService.incrementScore(savedAttempt.getUserId(), savedAttempt.getScore().longValue());
+            }
         } catch (Exception e) {
-            System.err.println("Could not update leaderboard cache: " + e.getMessage());
+            log.warn("Could not update leaderboard cache: {}", e.getMessage());
         }
 
         AttemptResponse response = mapToResponse(savedAttempt);
 
-        // Notify auth-service gamification via Feign (replaces Kafka)
         try {
             authServiceClient.processAttemptCompleted(Map.of(
                     "userId", response.getUserId(),
                     "score", response.getScore(),
-                    "totalQuestions", response.getTotalQuestions()
-            ));
+                    "totalQuestions", response.getTotalQuestions()));
         } catch (Exception e) {
-            System.err.println("Could not notify auth-service gamification: " + e.getMessage());
+            log.warn("Could not notify auth-service gamification: {}", e.getMessage());
         }
 
         return response;
     }
 
     public AttemptResponse getAttemptById(Long id) {
-
         QuizAttempt attempt = attemptRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Attempt not found"));
-
+                .orElseThrow(() -> new NoSuchElementException("Attempt not found"));
         return mapToResponse(attempt);
     }
 
     public List<AttemptResponse> getAttemptsByUserId(Long userId) {
-
         return attemptRepository.findByUserId(userId)
                 .stream()
                 .map(this::mapToResponse)
@@ -81,7 +89,6 @@ public class AttemptService {
     }
 
     public List<AttemptResponse> getAllAttempts() {
-
         return attemptRepository.findAll()
                 .stream()
                 .map(this::mapToResponse)
@@ -89,40 +96,30 @@ public class AttemptService {
     }
 
     public void deleteAttempt(Long id) {
-
         QuizAttempt attempt = attemptRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Attempt not found"));
-
+                .orElseThrow(() -> new NoSuchElementException("Attempt not found"));
         attemptRepository.delete(attempt);
-    }
 
-    private AttemptResponse mapToResponse(QuizAttempt attempt) {
-
-        AttemptResponse response = new AttemptResponse();
-
-        response.setId(attempt.getId());
-        response.setUserId(attempt.getUserId());
-        response.setQuizId(attempt.getQuizId());
-        response.setScore(attempt.getScore());
-        response.setTotalQuestions(attempt.getTotalQuestions());
-        response.setSubmittedAt(attempt.getSubmittedAt());
-
-        return response;
+        // Invalidate Redis leaderboard so deleted scores cannot stay cached
+        try {
+            leaderboardCacheService.clearLeaderboard();
+        } catch (Exception e) {
+            log.warn("Could not clear leaderboard cache after deletion: {}", e.getMessage());
+        }
     }
 
     public List<LeaderboardResponse> getLeaderboard() {
-        // Try fetching from Redis Cache first
         try {
             if (leaderboardCacheService.hasLeaderboard()) {
-                return leaderboardCacheService.getTopLeaderboard(10);
+                return leaderboardCacheService.getTopLeaderboard(LEADERBOARD_LIMIT);
             }
         } catch (Exception e) {
-            System.err.println("Leaderboard cache lookup failed, falling back to DB: " + e.getMessage());
+            log.warn("Leaderboard cache lookup failed, falling back to DB: {}", e.getMessage());
         }
 
-        // Database fallback & cache priming
         List<LeaderboardResponse> dbLeaderboard = attemptRepository.getLeaderboard()
                 .stream()
+                .filter(result -> result[0] != null && result[1] != null)
                 .map(result -> {
                     LeaderboardResponse response = new LeaderboardResponse();
                     response.setUserId(((Number) result[0]).longValue());
@@ -131,38 +128,46 @@ public class AttemptService {
                 })
                 .toList();
 
-        // Populate cache safely
+        // Prime cache using absolute ZADD (never increment, so priming is idempotent)
         try {
+            leaderboardCacheService.clearLeaderboard();
             for (LeaderboardResponse entry : dbLeaderboard) {
                 leaderboardCacheService.setScore(entry.getUserId(), entry.getTotalScore());
             }
         } catch (Exception e) {
-            System.err.println("Could not prime leaderboard cache: " + e.getMessage());
+            log.warn("Could not prime leaderboard cache: {}", e.getMessage());
         }
 
-        return dbLeaderboard;
+        return dbLeaderboard.stream().limit(LEADERBOARD_LIMIT).toList();
     }
 
     public DashboardResponse getDashboard(Long userId) {
-
         List<QuizAttempt> attempts = attemptRepository.findByUserId(userId);
-
         DashboardResponse response = new DashboardResponse();
-
         response.setTotalAttempts((long) attempts.size());
+        response.setHighestScore(attempts.stream()
+                .map(QuizAttempt::getScore)
+                .filter(java.util.Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .max()
+                .orElse(0));
+        response.setAverageScore(attempts.stream()
+                .map(QuizAttempt::getScore)
+                .filter(java.util.Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .average()
+                .orElse(0));
+        return response;
+    }
 
-        response.setHighestScore(
-                attempts.stream()
-                        .mapToInt(QuizAttempt::getScore)
-                        .max()
-                        .orElse(0));
-
-        response.setAverageScore(
-                attempts.stream()
-                        .mapToInt(QuizAttempt::getScore)
-                        .average()
-                        .orElse(0));
-
+    private AttemptResponse mapToResponse(QuizAttempt attempt) {
+        AttemptResponse response = new AttemptResponse();
+        response.setId(attempt.getId());
+        response.setUserId(attempt.getUserId());
+        response.setQuizId(attempt.getQuizId());
+        response.setScore(attempt.getScore());
+        response.setTotalQuestions(attempt.getTotalQuestions());
+        response.setSubmittedAt(attempt.getSubmittedAt());
         return response;
     }
 }

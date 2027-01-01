@@ -22,12 +22,7 @@ public class QuizController {
 
     // QUIZ APIs
     @PostMapping("/quizzes")
-    public QuizResponse createQuiz(
-            @Valid @RequestBody QuizRequest request,
-            @RequestHeader(value = "X-User-Role", required = false) String xUserRole) {
-        if (xUserRole == null || !"ADMIN".equalsIgnoreCase(xUserRole)) {
-            throw new SecurityException("Unauthorized: Admin privilege required");
-        }
+    public QuizResponse createQuiz(@Valid @RequestBody QuizRequest request) {
         return quizService.createQuiz(request);
     }
 
@@ -137,7 +132,7 @@ public class QuizController {
 
     @PostMapping("/quizzes/submit")
     public SubmitQuizResponse submitQuiz(
-            @RequestBody SubmitQuizRequest request,
+            @Valid @RequestBody SubmitQuizRequest request,
             @RequestHeader(value = "X-User-Id", required = false) String xUserId) {
 
         if (xUserId != null && !xUserId.isEmpty()) {

@@ -3,12 +3,16 @@ package com.example.attemptservice.service;
 import com.example.attemptservice.client.QuizServiceClient;
 import com.example.attemptservice.entity.QuizAttempt;
 import com.example.attemptservice.repository.QuizAttemptRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
 
 @Service
 public class AnalyticsService {
+
+    private static final Logger log = LoggerFactory.getLogger(AnalyticsService.class);
 
     private final QuizAttemptRepository attemptRepository;
     private final QuizServiceClient quizServiceClient;
@@ -23,50 +27,62 @@ public class AnalyticsService {
 
         if (attempts.isEmpty()) {
             return Map.of(
-                "userId", userId,
-                "weakTopics", List.of(),
-                "recommendations", List.of("Attempt your first quiz to generate personalized recommendations!")
+                    "userId", userId,
+                    "totalAttemptsCount", 0,
+                    "weakTopics", List.of(),
+                    "recommendations", List.of("Attempt your first quiz to generate personalized recommendations!")
             );
         }
 
-        // Map to store topic scores: Topic -> List of quiz percentages
+        // Cache questions per quizId to prevent N+1 Feign calls
+        Map<Long, List<Map<String, Object>>> quizQuestionsCache = new HashMap<>();
         Map<String, List<Double>> topicScores = new HashMap<>();
 
         for (QuizAttempt attempt : attempts) {
+            if (attempt.getScore() == null || attempt.getTotalQuestions() == null
+                    || attempt.getTotalQuestions() <= 0 || attempt.getQuizId() == null) {
+                continue;
+            }
+
             double quizPercentage = ((double) attempt.getScore() / attempt.getTotalQuestions()) * 100.0;
-            
-            try {
-                // Fetch questions for this quiz to extract topics
-                List<Map<String, Object>> questions = quizServiceClient.getQuizQuestions(attempt.getQuizId());
-                for (Map<String, Object> question : questions) {
-                    String topic = (String) question.get("topic");
-                    if (topic != null && !topic.trim().isEmpty()) {
-                        topicScores.computeIfAbsent(topic.trim(), k -> new ArrayList<>()).add(quizPercentage);
-                    }
+            List<Map<String, Object>> questions = quizQuestionsCache.computeIfAbsent(attempt.getQuizId(), id -> {
+                try {
+                    List<Map<String, Object>> fetched = quizServiceClient.getQuizQuestions(id);
+                    return fetched != null ? fetched : List.of();
+                } catch (Exception e) {
+                    log.warn("Could not resolve topics for quizId={}: {}", id, e.getMessage());
+                    return List.of();
                 }
-            } catch (Exception e) {
-                System.err.println("Could not resolve topics for quiz ID " + attempt.getQuizId() + ": " + e.getMessage());
+            });
+
+            // Count each topic once per attempt so multi-question topics don't skew averages
+            Set<String> seenTopics = new HashSet<>();
+            for (Map<String, Object> question : questions) {
+                Object rawTopic = question.get("topic");
+                if (rawTopic instanceof String topic && !topic.trim().isEmpty()) {
+                    seenTopics.add(topic.trim());
+                }
+            }
+            for (String topic : seenTopics) {
+                topicScores.computeIfAbsent(topic, k -> new ArrayList<>()).add(quizPercentage);
             }
         }
 
         List<Map<String, Object>> weakTopicsList = new ArrayList<>();
         List<String> recommendations = new ArrayList<>();
 
-        // Calculate average score per topic
         for (Map.Entry<String, List<Double>> entry : topicScores.entrySet()) {
             String topic = entry.getKey();
             List<Double> scores = entry.getValue();
             double average = scores.stream().mapToDouble(Double::doubleValue).average().orElse(100.0);
 
-            // If average score on this topic is less than 65%, it's a weak topic
             if (average < 65.0) {
                 weakTopicsList.add(Map.of(
-                    "topic", topic,
-                    "averagePercentage", Math.round(average * 100.0) / 100.0,
-                    "attemptCount", scores.size()
+                        "topic", topic,
+                        "averagePercentage", Math.round(average * 100.0) / 100.0,
+                        "attemptCount", scores.size()
                 ));
 
-                // Add personalized recommendations based on topic name
                 String rec = getRecommendationForTopic(topic);
                 if (!recommendations.contains(rec)) {
                     recommendations.add(rec);
@@ -79,10 +95,10 @@ public class AnalyticsService {
         }
 
         return Map.of(
-            "userId", userId,
-            "totalAttemptsCount", attempts.size(),
-            "weakTopics", weakTopicsList,
-            "recommendations", recommendations
+                "userId", userId,
+                "totalAttemptsCount", attempts.size(),
+                "weakTopics", weakTopicsList,
+                "recommendations", recommendations
         );
     }
 

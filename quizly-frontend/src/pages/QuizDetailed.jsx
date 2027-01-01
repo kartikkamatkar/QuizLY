@@ -12,20 +12,18 @@ const QuizDetailed = () => {
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
+    const fetchQuizDetails = async () => {
+      try {
+        const response = await api.get(`/api/quizzes/${id}`);
+        setQuiz(response.data);
+        setLoading(false);
+      } catch (error) {
+        console.error('Error fetching quiz details:', error);
+        setLoading(false);
+      }
+    };
     fetchQuizDetails();
   }, [id]);
-
-  const fetchQuizDetails = async () => {
-    try {
-      // Must prepend /api to route through Gateway
-      const response = await api.get(`/api/quizzes/${id}`);
-      setQuiz(response.data);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching quiz details:', error);
-      setLoading(false);
-    }
-  };
 
   const handleStartQuiz = async () => {
     setStarting(true);
@@ -61,6 +59,15 @@ const QuizDetailed = () => {
         </div>
     );
   }
+
+  const isSafeUrl = (url) => {
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  };
 
   return (
       <div className="min-h-screen pt-28 pb-20 px-6 sm:px-8 bg-black mono-grid-bg">
@@ -170,7 +177,7 @@ const QuizDetailed = () => {
                 )}
               </button>
 
-              {quiz.pdfUrl && (
+              {quiz.pdfUrl && isSafeUrl(quiz.pdfUrl) && (
                   <a
                       href={quiz.pdfUrl}
                       target="_blank"

@@ -192,13 +192,30 @@
   }
 
   .mono-input:focus {
-    outline: none;
-    border-color: white;
     outline: 1px solid white;
+    border-color: white;
   }
 
   .mono-input::placeholder {
     color: var(--color-mono-gray-500);
+  }
+
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: #1a1a1a;
+    border-radius: 10px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #333333;
+    border-radius: 10px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #555555;
   }
 
   /* Form layout wrappers */

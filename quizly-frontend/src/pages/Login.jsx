@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { FiMail, FiLock, FiArrowRight, FiCheckCircle, FiAlertCircle, FiKey, FiArrowLeft, FiShield, FiEye, FiEyeOff } from 'react-icons/fi';
-import api from '../api/axios';
+import api, { getErrorMessage } from '../api/axios';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -39,9 +39,17 @@ const Login = () => {
         password
       });
 
-      const token = response.data.accessToken;
-      if (token === 'password required' || token === 'User not found' || token === 'Invalid Credentials') {
-        setError(token);
+      const rawData = response.data;
+      const token = typeof rawData === 'string' ? rawData.trim() : rawData?.accessToken;
+      if (
+        !token ||
+        token === 'password required' ||
+        token === 'Password required' ||
+        token === 'Email required' ||
+        token === 'User not found' ||
+        token === 'Invalid Credentials'
+      ) {
+        setError(token || 'Invalid credentials.');
         setLoading(false);
         return;
       }
@@ -62,7 +70,7 @@ const Login = () => {
 
     } catch (err) {
       console.error(err);
-      setError('Invalid username or password.');
+      setError(getErrorMessage(err, 'Invalid username or password.'));
     } finally {
       setLoading(false);
     }
@@ -83,13 +91,14 @@ const Login = () => {
         email: resetEmail
       });
 
-      if (response.data === 'Email not Exist ') {
+      const msg = typeof response.data === 'string' ? response.data.trim() : '';
+      if (msg === 'Email not Exist') {
         setError('No account found with this email.');
         setLoading(false);
         return;
       }
 
-      setSuccess('Password reset code sent to your email.');
+      setSuccess(msg || 'Password reset code sent to your email.');
       setTimeout(() => {
         setResetStep(2);
         setSuccess('');
@@ -98,7 +107,7 @@ const Login = () => {
 
     } catch (err) {
       console.error(err);
-      setError('Error requesting password reset code.');
+      setError(getErrorMessage(err, 'Error requesting password reset code.'));
     } finally {
       setLoading(false);
     }
@@ -126,8 +135,9 @@ const Login = () => {
         newPassword: newPassword
       });
 
-      if (response.data === 'OTP EXPIRED' || response.data === 'Invalid OTP ') {
-        setError(response.data);
+      const msg = typeof response.data === 'string' ? response.data.trim() : '';
+      if (msg.toUpperCase() === 'OTP EXPIRED' || msg === 'Invalid OTP') {
+        setError(msg);
         setLoading(false);
         return;
       }

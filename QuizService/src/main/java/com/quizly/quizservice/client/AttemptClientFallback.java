@@ -12,10 +12,9 @@ public class AttemptClientFallback implements AttemptClient {
 
     @Override
     public Object saveAttempt(AttemptRequest attemptRequest, String xUserId) {
-        log.error("Attempt Service is down or timed out! Fallback triggered for saving user ID: {}, quiz ID: {}", 
-                attemptRequest.getUserId(), attemptRequest.getQuizId());
-        
-        // Return a mock / fallback response structure
+        Long userId = attemptRequest != null ? attemptRequest.getUserId() : null;
+        Long quizId = attemptRequest != null ? attemptRequest.getQuizId() : null;
+        log.error("Attempt Service is down or timed out. Fallback triggered for userId={}, quizId={}", userId, quizId);
         return "Fallback response: Attempt was not saved because the attempt service is unavailable.";
     }
 }

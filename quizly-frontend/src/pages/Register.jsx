@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { FiArrowRight, FiShield, FiUser, FiMail, FiLock, FiCheckCircle, FiAlertCircle, FiEye, FiEyeOff } from 'react-icons/fi';
-import api from '../api/axios';
+import api, { getErrorMessage } from '../api/axios';
 
 const Register = () => {
   const navigate = useNavigate();
@@ -36,7 +36,7 @@ const Register = () => {
     setError('');
 
     try {
-      const response = await api.post('/auth/register', {
+      await api.post('/auth/register', {
         name,
         email,
         password
@@ -50,7 +50,7 @@ const Register = () => {
       }, 1500);
     } catch (err) {
       console.error(err);
-      setError(typeof err.response?.data === 'string' ? err.response.data : (err.response?.data?.message || err.response?.data?.error || 'Email already exists or server error.'));
+      setError(getErrorMessage(err, 'Email already exists or server error.'));
     } finally {
       setLoading(false);
     }
@@ -58,21 +58,21 @@ const Register = () => {
 
   // Handle OTP inputs
   const handleOtpChange = (index, value) => {
-    if (isNaN(value)) return;
+    if (!/^\d?$/.test(value)) return;
     const newOtp = [...otp];
     newOtp[index] = value;
     setOtp(newOtp);
 
     // Focus next input
     if (value !== '' && index < 5) {
-      otpRefs.current[index + 1].focus();
+      otpRefs.current[index + 1]?.focus();
     }
   };
 
   const handleOtpKeyDown = (index, e) => {
     // Focus previous input on backspace
     if (e.key === 'Backspace' && otp[index] === '' && index > 0) {
-      otpRefs.current[index - 1].focus();
+      otpRefs.current[index - 1]?.focus();
     }
   };
 
@@ -82,7 +82,7 @@ const Register = () => {
     if (pasteData.length === 6 && /^\d+$/.test(pasteData)) {
       const newOtp = pasteData.split('');
       setOtp(newOtp);
-      otpRefs.current[5].focus();
+      otpRefs.current[5]?.focus();
     }
   };
 
@@ -131,7 +131,7 @@ const Register = () => {
 
     } catch (err) {
       console.error(err);
-      setError(typeof err.response?.data === 'string' ? err.response.data : (err.response?.data?.message || err.response?.data?.error || 'Verification failed. Try again.'));
+      setError(getErrorMessage(err, 'Verification failed. Try again.'));
     } finally {
       setLoading(false);
     }

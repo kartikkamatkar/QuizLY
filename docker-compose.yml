@@ -31,7 +31,7 @@ services:
     image: redis:7-alpine
     container_name: redis
     ports:
-      - "6380:6379"
+      - "6379:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -178,7 +178,39 @@ services:
       postgres:
         condition: service_healthy
 
-  # --- Observability ---
+  qdrant:
+    image: qdrant/qdrant:v1.3.0
+    container_name: qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    networks:
+      - quizly-network
+
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: ai-service
+    ports:
+      - "6065:6065"
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    environment:
+      - SPRING_CONFIG_IMPORT=optional:configserver:http://config-server:8888
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - QDRANT_HOST=qdrant
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-mock-key-for-local-dev}
+      - AI_MOCK_CHAT=${AI_MOCK_CHAT:-true}
+      - AI_MOCK_VECTORSTORE=${AI_MOCK_VECTORSTORE:-true}
+      - MANAGEMENT_ZIPKIN_TRACING_ENDPOINT=http://zipkin:9411/api/v2/spans
+    networks:
+      - quizly-network
+
+  # --- Observability (Prometheus & Grafana) ---
   prometheus:
     image: prom/prometheus:v2.45.0
     container_name: prometheus

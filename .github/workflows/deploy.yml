@@ -12,6 +12,9 @@ env:
   REGISTRY: docker.io
   IMAGE_NAME: kartikkamatkar/quizly
 
+permissions:
+  contents: read
+
 jobs:
 
   build:
@@ -53,12 +56,31 @@ jobs:
              mvn clean package -DskipTests
           fi
 
-  docker:
+  build-frontend:
+    name: Build & Lint React Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
-    name: Publish Docker Images
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: quizly-frontend/package-lock.json
 
-    needs: build
+      - name: Install Dependencies
+        working-directory: quizly-frontend
+        run: npm ci
 
+      - name: Build Frontend
+        working-directory: quizly-frontend
+        run: npm run build
+
+  publish-docker-images:
+    name: Build & Publish Docker Images
+    needs: [build, build-frontend]
     runs-on: ubuntu-latest
 
     if: github.ref == 'refs/heads/main'
@@ -74,6 +96,21 @@ jobs:
           - attemptservice
           - competition-service
           - ai-service
+        include:
+          - service: eureka-server
+            image_name: quizly-eureka-server
+          - service: api-gateway
+            image_name: quizly-api-gateway
+          - service: auth-service
+            image_name: quizly-auth-service
+          - service: QuizService
+            image_name: quizly-quiz-service
+          - service: attemptservice
+            image_name: quizly-attempt-service
+          - service: competition-service
+            image_name: quizly-competition-service
+          - service: ai-service
+            image_name: quizly-ai-service
 
     steps:
 

@@ -2,6 +2,7 @@ package com.quizly.aiservice.service;
 
 import com.quizly.aiservice.dto.ExplanationRequest;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.stereotype.Service;
 
@@ -14,7 +15,6 @@ public class AiExplanationService {
         this.chatModel = chatModel;
     }
 
-    // Call LLM to provide detailed answer explanation
     public String explainAnswer(ExplanationRequest request) {
         String promptText = """
                 Explain why the correct answer to the question '%s' is '%s'.
@@ -23,18 +23,23 @@ public class AiExplanationService {
                 B: %s
                 C: %s
                 D: %s
-                
+
                 Provide a clear, brief, and educational explanation suitable for software engineers.
                 """.formatted(
-                    request.getQuestion(),
-                    request.getCorrectAnswer(),
-                    request.getOptionA(),
-                    request.getOptionB(),
-                    request.getOptionC(),
-                    request.getOptionD()
-                );
+                request.getQuestion(),
+                request.getCorrectAnswer(),
+                request.getOptionA(),
+                request.getOptionB(),
+                request.getOptionC(),
+                request.getOptionD()
+        );
 
-        Prompt prompt = new Prompt(promptText);
-        return chatModel.call(prompt).getResult().getOutput().getText();
+        ChatResponse response = chatModel.call(new Prompt(promptText));
+        if (response == null || response.getResult() == null
+                || response.getResult().getOutput() == null
+                || response.getResult().getOutput().getText() == null) {
+            throw new IllegalStateException("AI model returned an empty explanation");
+        }
+        return response.getResult().getOutput().getText();
     }
 }

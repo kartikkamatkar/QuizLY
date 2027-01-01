@@ -3,9 +3,14 @@ package com.quizly.competitionservice.entity;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "competition_participants", indexes = {
-    @Index(name = "idx_participant_room", columnList = "roomCode")
-})
+@Table(name = "competition_participants",
+    indexes = {
+        @Index(name = "idx_participant_room", columnList = "room_code")
+    },
+    uniqueConstraints = {
+        @UniqueConstraint(name = "uk_participant_room_user", columnNames = {"room_code", "user_id"})
+    }
+)
 public class Participant {
 
     @Id
@@ -21,8 +26,10 @@ public class Participant {
     @Column(nullable = false)
     private String userName;
 
+    @Column(nullable = false)
     private Integer score = 0;
 
+    @Column(nullable = false)
     private Boolean submitted = false;
 
     public Long getId() {

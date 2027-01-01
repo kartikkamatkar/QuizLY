@@ -1,125 +1,95 @@
 package com.auth_service.auth_service.jwt;
+
 import com.auth_service.auth_service.service.RedisService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Set;
+
 @Component
-public class JwtFilter extends OncePerRequestFilter
-{
+public class JwtFilter extends OncePerRequestFilter {
+
     private static final Logger logger = LoggerFactory.getLogger(JwtFilter.class);
 
-    @Autowired
-    private JwtUtil jwtUtil;
+    private static final Set<String> PUBLIC_PATHS = Set.of(
+            "/auth/login",
+            "/auth/register",
+            "/auth/refresh",
+            "/auth/verifyotp",
+            "/auth/forgetpass",
+            "/auth/resetpass"
+    );
 
-    @Autowired
-    private UserDetailsService userDetailsService;
+    private final JwtUtil jwtUtil;
+    private final UserDetailsService userDetailsService;
+    private final RedisService redisService;
 
-    @Autowired
-    private RedisService redisService;
-    /*
-     HUMAN NOTE:
-     CHANGE: on invalid or expired JWT we now return HTTP 401 and a simple
-     JSON error body instead of silently logging and allowing the request to
-     continue.
-     WHY: silently ignoring invalid tokens causes unclear behavior. An
-     explicit 401 makes client behavior predictable.
-     HOW TO EDIT: update the JSON message or logging as needed. This filter
-     sends a minimal `{"error":"Invalid or expired token"}` response.
-     */
+    public JwtFilter(JwtUtil jwtUtil,
+                     UserDetailsService userDetailsService,
+                     RedisService redisService) {
+        this.jwtUtil = jwtUtil;
+        this.userDetailsService = userDetailsService;
+        this.redisService = redisService;
+    }
+
     @Override
-    protected void doFilterInternal(
-            HttpServletRequest request,
-            HttpServletResponse response,
-            FilterChain filterChain
-    ) throws ServletException, IOException
-    {
-        // If the request is for a public endpoint, skip JWT checks entirely.
-        // This prevents situations where a client accidentally sends an
-        // invalid Authorization header and a public endpoint (like /register)
-        // returns 401. Public endpoints are handled by Spring Security's
-        // permitAll() configuration, so the filter should not block them.
+    protected void doFilterInternal(HttpServletRequest request,
+                                    HttpServletResponse response,
+                                    FilterChain filterChain) throws ServletException, IOException {
         String path = request.getRequestURI();
-        if (
-                path.equals("/register") ||
-                        path.equals("/auth/login") ||
-                        path.equals("/auth/register") ||
-                        path.equals("/auth/verifyotp") ||
-                        path.equals("/auth/forgetpass") ||
-                        path.equals("/auth/resetpass")
-        ) {
+        if (PUBLIC_PATHS.contains(path) || path.startsWith("/actuator/health")) {
             filterChain.doFilter(request, response);
             return;
         }
+
         String authHeader = request.getHeader("Authorization");
-
-        String token = null;
-        String username = null;
-        if(authHeader != null && authHeader.startsWith("Bearer "))
-        {
-            token = authHeader.substring(7);
-
-            if(redisService.isBlacklisted(token))
-            {
-                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-
-                response.setContentType("application/json");
-
-                response.getWriter()
-                        .write("{\"error\":\"Token Blacklisted\"}");
-
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String token = authHeader.substring(7).trim();
+            if (token.isEmpty()) {
+                writeUnauthorized(response, "Token missing");
                 return;
             }
-            try
-            {
-                username = jwtUtil.extractUsername(token);
+            if (redisService.isBlacklisted(token)) {
+                writeUnauthorized(response, "Token Blacklisted");
+                return;
             }
-            catch (Exception e)
-            {
+
+            try {
+                String username = jwtUtil.extractUsername(token);
+                if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+                    UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+                    if (jwtUtil.validateToken(token, userDetails)) {
+                        UsernamePasswordAuthenticationToken authToken =
+                                new UsernamePasswordAuthenticationToken(
+                                        userDetails, null, userDetails.getAuthorities());
+                        authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                        SecurityContextHolder.getContext().setAuthentication(authToken);
+                    } else {
+                        logger.warn("JWT validation failed for user: {}", username);
+                        writeUnauthorized(response, "Invalid or expired token");
+                        return;
+                    }
+                }
+            } catch (UsernameNotFoundException e) {
+                logger.warn("User from JWT not found: {}", e.getMessage());
+                writeUnauthorized(response, "User not found");
+                return;
+            } catch (Exception e) {
                 logger.error("Invalid JWT Token: {}", e.getMessage());
-                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                response.setContentType("application/json");
-                response.getWriter().write("{\"error\":\"Invalid or expired token\"}");
-                return;
-            }
-        }
-
-        if(username != null && SecurityContextHolder.getContext().getAuthentication() == null)
-        {
-            UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-
-            if(jwtUtil.validateToken(token, userDetails))
-            {
-                UsernamePasswordAuthenticationToken authToken =
-                        new UsernamePasswordAuthenticationToken(
-                                userDetails,
-                                null,
-                                userDetails.getAuthorities()
-                        );
-
-                authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
-                SecurityContextHolder.getContext().setAuthentication(authToken);
-            }
-            else
-            {
-                logger.warn("JWT validation failed for user: {}", username);
-                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                response.setContentType("application/json");
-                response.getWriter().write("{\"error\":\"Invalid or expired token\"}");
+                writeUnauthorized(response, "Invalid or expired token");
                 return;
             }
         }
@@ -127,4 +97,9 @@ public class JwtFilter extends OncePerRequestFilter
         filterChain.doFilter(request, response);
     }
 
+    private void writeUnauthorized(HttpServletResponse response, String message) throws IOException {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType("application/json");
+        response.getWriter().write("{\"error\":\"" + message + "\"}");
+    }
 }

@@ -9,19 +9,22 @@ const Leaderboard = () => {
   const [filter, setFilter] = useState('all');
 
   useEffect(() => {
-    fetchLeaderboard();
-  }, [filter]);
+    let cancelled = false;
+    api.get(`/leaderboard?filter=${filter}`)
+      .then((response) => {
+        if (!cancelled) setLeaderboard(response.data);
+      })
+      .catch((error) => {
+        console.error('Error fetching leaderboard:', error);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-  const fetchLeaderboard = async () => {
-    try {
-      const response = await api.get(`/leaderboard?filter=${filter}`);
-      setLeaderboard(response.data);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching leaderboard:', error);
-      setLoading(false);
-    }
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [filter]);
 
   const getRankIcon = (rank) => {
     if (rank === 1) return <FiTrophy className="text-yellow-400" size={24} />;
