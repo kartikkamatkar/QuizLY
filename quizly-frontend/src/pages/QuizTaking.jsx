@@ -2,7 +2,11 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiClock, FiCheckSquare, FiAlertCircle, FiArrowLeft, FiArrowRight } from 'react-icons/fi';
-import api, { getErrorMessage, safeParseUser } from '../api/axios';
+import { submitQuizAnswers as submitQuizRequest } from '../services/quizService';
+import { getErrorMessage } from '../utils/errorUtils';
+import { safeParseUser } from '../utils/storageUtils';
+import { formatMinutesSeconds } from '../utils/formatUtils';
+import { DEFAULT_QUIZ_TIME_LIMIT_MINUTES } from '../config/env';
 
 const QuizTaking = () => {
   const location = useLocation();
@@ -12,7 +16,7 @@ const QuizTaking = () => {
   const quizId = session?.quizId;
   const title = session?.title || 'Quiz';
   const questions = session?.questions || [];
-  const timeLimitMinutes = session?.timeLimit > 0 ? session.timeLimit : 30;
+  const timeLimitMinutes = session?.timeLimit > 0 ? session.timeLimit : DEFAULT_QUIZ_TIME_LIMIT_MINUTES;
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState({});
@@ -49,7 +53,7 @@ const QuizTaking = () => {
         return;
       }
 
-      const response = await api.post('/api/quizzes/submit', {
+      const response = await submitQuizRequest({
         userId: user.id,
         quizId,
         answers: answersRef.current,
@@ -110,11 +114,7 @@ const QuizTaking = () => {
     );
   }
 
-  const formatTime = (secs) => {
-    const m = Math.floor(secs / 60).toString().padStart(2, '0');
-    const s = (secs % 60).toString().padStart(2, '0');
-    return `${m}:${s}`;
-  };
+  const formatTime = formatMinutesSeconds;
 
   const handleSelectOption = (questionId, optionValue) => {
     setAnswers((prev) => ({

@@ -2,7 +2,15 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiUsers, FiClock, FiPlay, FiShare2, FiCheckSquare, FiAlertCircle, FiCheck, FiAward, FiTrendingUp } from 'react-icons/fi';
-import api, { API_BASE_URL, getErrorMessage, safeParseUser } from '../api/axios';
+import { API_BASE_URL } from '../config/env';
+import { getErrorMessage } from '../utils/errorUtils';
+import { safeParseUser } from '../utils/storageUtils';
+import {
+  fetchCompetitionRoom,
+  startCompetitionRest,
+  submitCompetitionScoreRest,
+} from '../services/competitionService';
+import { fetchQuestionsByCategory, fetchQuestionsPage } from '../services/quizService';
 
 const Lobby = () => {
   const { roomCode } = useParams();
@@ -86,11 +94,11 @@ const Lobby = () => {
   const loadRandomizedQuestions = async (compDetails) => {
     if (!compDetails) return;
     try {
-      const response = await api.get(`/api/questions/category/${compDetails.category}`);
+      const response = await fetchQuestionsByCategory(compDetails.category);
       let allQuestions = response.data;
 
       if (!allQuestions || allQuestions.length === 0) {
-        const fallbackResp = await api.get('/api/questions?page=0&size=50');
+        const fallbackResp = await fetchQuestionsPage(0, 50);
         allQuestions = fallbackResp.data.content || [];
       }
 
@@ -109,7 +117,7 @@ const Lobby = () => {
 
   const fetchLobbyData = async () => {
     try {
-      const response = await api.get(`/api/competitions/${roomCode}`);
+      const response = await fetchCompetitionRoom(roomCode);
       const data = response.data;
 
       setCompetition(data.competition);
@@ -205,7 +213,7 @@ const Lobby = () => {
 
   const initializeLobby = async (currentUser) => {
     try {
-      const response = await api.get(`/api/competitions/${roomCode}`);
+      const response = await fetchCompetitionRoom(roomCode);
       const data = response.data;
 
       setCompetition(data.competition);
@@ -269,7 +277,7 @@ const Lobby = () => {
     }
 
     try {
-      await api.post(`/api/competitions/${roomCode}/start?userId=${user.id}`);
+      await startCompetitionRest(roomCode, user.id);
       fetchLobbyData();
     } catch (err) {
       alert(err.response?.data || 'Failed to start competition.');
@@ -334,10 +342,7 @@ const Lobby = () => {
     }
 
     try {
-      await api.post(`/api/competitions/${roomCode}/submit`, {
-        userId: activeUser.id,
-        score
-      });
+      await submitCompetitionScoreRest(roomCode, activeUser.id, score);
       setUserSubmitted(true);
       setSubmitting(false);
       initializeHttpPolling(activeUser);

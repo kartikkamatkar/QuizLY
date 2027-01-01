@@ -2,7 +2,9 @@ import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { FiMail, FiLock, FiArrowRight, FiCheckCircle, FiAlertCircle, FiKey, FiArrowLeft, FiShield, FiEye, FiEyeOff } from 'react-icons/fi';
-import api, { getErrorMessage } from '../api/axios';
+import { fetchCurrentUser, loginUser, requestPasswordReset, resetPassword } from '../services/authService';
+import { getErrorMessage } from '../utils/errorUtils';
+import { saveAuthSession } from '../utils/storageUtils';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -34,10 +36,7 @@ const Login = () => {
     setError('');
 
     try {
-      const response = await api.post('/auth/login', {
-        email,
-        password
-      });
+      const response = await loginUser(email, password);
 
       const rawData = response.data;
       const token = typeof rawData === 'string' ? rawData.trim() : rawData?.accessToken;
@@ -54,13 +53,11 @@ const Login = () => {
         return;
       }
 
-      localStorage.setItem('token', token);
+      saveAuthSession(token);
 
-      const userResponse = await api.get('/auth/me', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const userResponse = await fetchCurrentUser(token);
 
-      localStorage.setItem('user', JSON.stringify(userResponse.data));
+      saveAuthSession(token, userResponse.data);
       setSuccess('Signed in successfully! Redirecting...');
 
       setTimeout(() => {
@@ -87,9 +84,7 @@ const Login = () => {
     setError('');
 
     try {
-      const response = await api.post('/auth/forgetpass', {
-        email: resetEmail
-      });
+      const response = await requestPasswordReset(resetEmail);
 
       const msg = typeof response.data === 'string' ? response.data.trim() : '';
       if (msg === 'Email not Exist') {
@@ -129,7 +124,7 @@ const Login = () => {
     setError('');
 
     try {
-      const response = await api.post('/auth/resetpass', {
+      const response = await resetPassword({
         email: resetEmail,
         otp: otpCode,
         newPassword: newPassword

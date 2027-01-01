@@ -1,7 +1,17 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiPlus, FiTrash2, FiLink, FiBookOpen, FiClock, FiCheck, FiAlertTriangle } from 'react-icons/fi';
-import api from '../api/axios';
+import {
+  createQuestion,
+  createQuiz,
+  deleteQuestion,
+  deleteQuiz,
+  fetchAllQuizzes,
+  fetchQuestionsPage,
+  linkQuestionToQuiz,
+} from '../services/quizService';
+import categories from '../data/categories.json';
+import difficulties from '../data/difficulties.json';
 
 const AdminPanel = () => {
   const [activeTab, setActiveTab] = useState('quizzes'); // 'quizzes', 'questions', 'assign'
@@ -38,12 +48,9 @@ const AdminPanel = () => {
   const [selectedQuizId, setSelectedQuizId] = useState('');
   const [selectedQuestionId, setSelectedQuestionId] = useState('');
 
-  const categories = ['JAVA', 'SPRING', 'REACT', 'DSA', 'DBMS', 'OS', 'CN', 'APTITUDE'];
-  const difficulties = ['EASY', 'MEDIUM', 'HARD'];
-
   const fetchQuizzes = async () => {
     try {
-      const response = await api.get('/api/quizzes');
+      const response = await fetchAllQuizzes();
       setQuizzes(response.data);
     } catch (err) {
       console.error('Error fetching quizzes:', err);
@@ -52,8 +59,7 @@ const AdminPanel = () => {
 
   const fetchQuestions = async () => {
     try {
-      // The backend uses pagination for questions: GET /api/questions?page=0&size=100
-      const response = await api.get('/api/questions?page=0&size=100');
+      const response = await fetchQuestionsPage(0, 100);
       if (response.data && response.data.content) {
         setQuestions(response.data.content);
       } else {
@@ -69,8 +75,8 @@ const AdminPanel = () => {
     const loadInitial = async () => {
       try {
         const [quizRes, questionRes] = await Promise.all([
-          api.get('/api/quizzes'),
-          api.get('/api/questions?page=0&size=100'),
+          fetchAllQuizzes(),
+          fetchQuestionsPage(0, 100),
         ]);
         if (cancelled) return;
         setQuizzes(quizRes.data);
@@ -97,7 +103,7 @@ const AdminPanel = () => {
     setSuccess('');
 
     try {
-      await api.post('/api/quizzes', {
+      await createQuiz({
         title: quizTitle,
         description: quizDescription,
         category: quizCategory,
@@ -131,7 +137,7 @@ const AdminPanel = () => {
     setSuccess('');
 
     try {
-      await api.post('/api/questions', {
+      await createQuestion({
         question: questText,
         optionA: questOptA,
         optionB: questOptB,
@@ -170,7 +176,7 @@ const AdminPanel = () => {
     setSuccess('');
 
     try {
-      await api.post(`/api/quizzes/${selectedQuizId}/questions/${selectedQuestionId}`);
+      await linkQuestionToQuiz(selectedQuizId, selectedQuestionId);
       setSuccess('Question successfully linked to the quiz!');
       setSelectedQuestionId('');
       fetchQuizzes(); // Refresh quiz stats (question counts)
@@ -185,7 +191,7 @@ const AdminPanel = () => {
   const handleDeleteQuiz = async (id) => {
     if (!confirm('Are you sure you want to delete this quiz?')) return;
     try {
-      await api.delete(`/api/quizzes/${id}`);
+      await deleteQuiz(id);
       setSuccess('Quiz deleted successfully.');
       fetchQuizzes();
     } catch {
@@ -196,7 +202,7 @@ const AdminPanel = () => {
   const handleDeleteQuestion = async (id) => {
     if (!confirm('Are you sure you want to delete this question?')) return;
     try {
-      await api.delete(`/api/questions/${id}`);
+      await deleteQuestion(id);
       setSuccess('Question deleted successfully.');
       fetchQuestions();
     } catch {

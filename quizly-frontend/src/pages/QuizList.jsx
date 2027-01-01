@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { FiSearch, FiBookOpen, FiClock, FiSliders } from 'react-icons/fi';
-import api from '../api/axios';
+import { fetchAllQuizzes } from '../services/quizService';
+import categoryList from '../data/categories.json';
+import difficultyList from '../data/difficulties.json';
 
 const QuizList = () => {
   const [quizzes, setQuizzes] = useState([]);
@@ -13,15 +15,14 @@ const QuizList = () => {
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [difficultyFilter, setDifficultyFilter] = useState('ALL');
 
-  // Include APTITUDE category
-  const categories = ['ALL', 'JAVA', 'SPRING', 'REACT', 'DSA', 'DBMS', 'OS', 'CN', 'APTITUDE'];
-  const difficulties = ['ALL', 'EASY', 'MEDIUM', 'HARD'];
+  const categories = ['ALL', ...categoryList];
+  const difficulties = ['ALL', ...difficultyList];
 
   useEffect(() => {
     let cancelled = false;
     const loadQuizzes = async () => {
       try {
-        const response = await api.get('/api/quizzes');
+        const response = await fetchAllQuizzes();
         if (!cancelled) setQuizzes(response.data);
       } catch (error) {
         console.error('Error fetching quizzes:', error);

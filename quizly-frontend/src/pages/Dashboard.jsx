@@ -2,19 +2,18 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiTrendingUp, FiAward, FiActivity, FiArrowRight, FiShield, FiUser, FiUsers, FiPlus, FiHash } from 'react-icons/fi';
 import { Link, useNavigate } from 'react-router-dom';
-import api from '../api/axios';
+import { fetchUserAttempts } from '../services/attemptService';
+import { fetchAllQuizzes } from '../services/quizService';
+import { fetchUserGamification } from '../services/authService';
+import { createCompetition } from '../services/competitionService';
+import { calculateAccuracyPercentage } from '../utils/formatUtils';
+import { safeParseUser } from '../utils/storageUtils';
+import categories from '../data/categories.json';
 import AdminPanel from '../component/AdminPanel';
 
 const Dashboard = () => {
   const navigate = useNavigate();
-  const [user] = useState(() => {
-    try {
-      const userData = localStorage.getItem('user');
-      return userData ? JSON.parse(userData) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [user] = useState(() => safeParseUser());
   const [attempts, setAttempts] = useState([]);
   const [quizzes, setQuizzes] = useState([]);
   const [loading, setLoading] = useState(() => Boolean(user?.id));
@@ -34,21 +33,19 @@ const Dashboard = () => {
   // Quick Join State
   const [joinRoomCode, setJoinRoomCode] = useState('');
 
-  const categories = ['JAVA', 'SPRING', 'REACT', 'DSA', 'DBMS', 'OS', 'CN', 'APTITUDE'];
-
   useEffect(() => {
     if (!user?.id) return;
     let cancelled = false;
     const loadDashboard = async (userId) => {
       try {
-        const attemptsResponse = await api.get(`/api/attempts/dashboard/user/${userId}`);
-        const quizzesResponse = await api.get('/api/quizzes');
+        const attemptsResponse = await fetchUserAttempts(userId);
+        const quizzesResponse = await fetchAllQuizzes();
         if (!cancelled) {
           setAttempts(attemptsResponse.data);
           setQuizzes(quizzesResponse.data);
         }
         try {
-          const gamificationResponse = await api.get(`/auth/gamification/user/${userId}`);
+          const gamificationResponse = await fetchUserGamification(userId);
           if (!cancelled) {
             setGamification(gamificationResponse.data.stats);
             setBadges(gamificationResponse.data.badges);
@@ -84,8 +81,7 @@ const Dashboard = () => {
 
     setLobbyLoading(true);
     try {
-      // Create Lobby: POST /api/competitions
-      const response = await api.post('/api/competitions', {
+      const response = await createCompetition({
         title: lobbyTitle,
         category: lobbyCategory,
         questionCount: parseInt(lobbyQCount),
@@ -114,10 +110,10 @@ const Dashboard = () => {
   const totalPoints = attempts.reduce((acc, curr) => acc + (curr.score || 0), 0);
   const avgPercentage = totalAttempts > 0
       ? Math.round(
-          (attempts.reduce(
-            (acc, curr) => acc + (curr.totalQuestions > 0 ? curr.score / curr.totalQuestions : 0),
+          attempts.reduce(
+            (acc, curr) => acc + calculateAccuracyPercentage(curr.score, curr.totalQuestions),
             0
-          ) / totalAttempts) * 100
+          ) / totalAttempts
       )
       : 0;
 

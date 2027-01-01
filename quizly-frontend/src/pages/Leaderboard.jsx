@@ -1,26 +1,19 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { FiAward, FiTrendingUp, FiUser } from 'react-icons/fi';
-import api from '../api/axios';
+import { fetchLeaderboard } from '../services/attemptService';
+import { safeParseUser } from '../utils/storageUtils';
 
 const Leaderboard = () => {
   const [leaderboard, setLeaderboard] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [currentUser] = useState(() => {
-    try {
-      const userData = localStorage.getItem('user');
-      return userData ? JSON.parse(userData) : null;
-    } catch (e) {
-      console.error('Error parsing current user data', e);
-      return null;
-    }
-  });
+  const [currentUser] = useState(() => safeParseUser());
 
   useEffect(() => {
     let cancelled = false;
     const loadLeaderboard = async () => {
       try {
-        const response = await api.get('/api/attempts/leaderboard');
+        const response = await fetchLeaderboard();
         if (!cancelled) setLeaderboard(response.data);
       } catch (error) {
         console.error('Error fetching leaderboard data:', error);

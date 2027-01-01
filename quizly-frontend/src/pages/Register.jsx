@@ -2,7 +2,9 @@ import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { FiArrowRight, FiShield, FiUser, FiMail, FiLock, FiCheckCircle, FiAlertCircle, FiEye, FiEyeOff } from 'react-icons/fi';
-import api, { getErrorMessage } from '../api/axios';
+import { fetchCurrentUser, registerUser, verifyRegistrationOtp } from '../services/authService';
+import { getErrorMessage } from '../utils/errorUtils';
+import { saveAuthSession } from '../utils/storageUtils';
 
 const Register = () => {
   const navigate = useNavigate();
@@ -36,7 +38,7 @@ const Register = () => {
     setError('');
 
     try {
-      await api.post('/auth/register', {
+      await registerUser({
         name,
         email,
         password
@@ -100,10 +102,7 @@ const Register = () => {
 
     try {
       // Step 1: Verify OTP
-      const otpResponse = await api.post('/auth/verifyotp', {
-        email,
-        otp: otpCode
-      });
+      const otpResponse = await verifyRegistrationOtp(email, otpCode);
 
       const token = otpResponse.data;
       if (token === 'Invalid OTP' || token === 'OTP Expired' || token === 'User Data Expired') {
@@ -112,15 +111,11 @@ const Register = () => {
         return;
       }
 
-      // Save token
-      localStorage.setItem('token', token);
+      saveAuthSession(token);
 
-      // Step 2: Fetch user profile details
-      const userResponse = await api.get('/auth/me', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const userResponse = await fetchCurrentUser(token);
 
-      localStorage.setItem('user', JSON.stringify(userResponse.data));
+      saveAuthSession(token, userResponse.data);
       setSuccess('Account created and verified! Redirecting to Dashboard...');
 
       setTimeout(() => {

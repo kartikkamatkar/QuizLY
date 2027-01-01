@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiClock, FiPlay, FiAlertCircle, FiAward, FiBookOpen, FiArrowLeft, FiDownload } from 'react-icons/fi';
-import api from '../api/axios';
+import { fetchQuizById, startQuizSession } from '../services/quizService';
+import { isSafeHttpUrl } from '../utils/urlUtils';
 
 const QuizDetailed = () => {
   const { id } = useParams();
@@ -14,7 +15,7 @@ const QuizDetailed = () => {
   useEffect(() => {
     const fetchQuizDetails = async () => {
       try {
-        const response = await api.get(`/api/quizzes/${id}`);
+        const response = await fetchQuizById(id);
         setQuiz(response.data);
         setLoading(false);
       } catch (error) {
@@ -28,8 +29,7 @@ const QuizDetailed = () => {
   const handleStartQuiz = async () => {
     setStarting(true);
     try {
-      // Must prepend /api to route through Gateway
-      const response = await api.get(`/api/quizzes/${id}/start`);
+      const response = await startQuizSession(id);
       navigate(`/quiz/take/${id}`, { state: { quizSession: response.data } });
     } catch (error) {
       console.error('Error starting quiz:', error);
@@ -59,15 +59,6 @@ const QuizDetailed = () => {
         </div>
     );
   }
-
-  const isSafeUrl = (url) => {
-    try {
-      const parsed = new URL(url);
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-    } catch {
-      return false;
-    }
-  };
 
   return (
       <div className="min-h-screen pt-28 pb-20 px-6 sm:px-8 bg-black mono-grid-bg">
@@ -177,7 +168,7 @@ const QuizDetailed = () => {
                 )}
               </button>
 
-              {quiz.pdfUrl && isSafeUrl(quiz.pdfUrl) && (
+              {quiz.pdfUrl && isSafeHttpUrl(quiz.pdfUrl) && (
                   <a
                       href={quiz.pdfUrl}
                       target="_blank"

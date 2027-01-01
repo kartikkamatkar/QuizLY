@@ -6,7 +6,17 @@ import {
   FiUpload, FiFileText, FiSend,
   FiChevronRight, FiX
 } from 'react-icons/fi';
-import api, { getErrorMessage, safeParseUser } from '../api/axios';
+import { getErrorMessage } from '../utils/errorUtils';
+import { safeParseUser } from '../utils/storageUtils';
+import {
+  askAiAssistant,
+  explainQuestionAnswer,
+  fetchAiRecommendations,
+  generateAiQuiz,
+  generateAiQuizFromPdf,
+  generateLearningPath,
+} from '../services/aiService';
+import categories from '../data/categories.json';
 
 const AiAssistant = () => {
   const [user] = useState(() => safeParseUser());
@@ -48,8 +58,6 @@ const AiAssistant = () => {
   const [generatingPath, setGeneratingPath] = useState(false);
 
   const chatEndRef = useRef(null);
-
-  const categories = ['JAVA', 'SPRING', 'REACT', 'DSA', 'DBMS', 'OS', 'CN', 'APTITUDE'];
 
   useEffect(() => {
     if (chatEndRef.current) {
@@ -106,7 +114,7 @@ const AiAssistant = () => {
     setAiExplanations({});
 
     try {
-      const response = await api.post('/api/ai/quiz/generate', {
+      const response = await generateAiQuiz({
         title,
         topic,
         category,
@@ -145,11 +153,7 @@ const AiAssistant = () => {
       formData.append('difficulty', difficulty);
       formData.append('questionCount', qCount);
 
-      const response = await api.post('/api/ai/quiz/generate-from-pdf', formData, {
-        headers: {
-          'Content-Type': undefined
-        }
-      });
+      const response = await generateAiQuizFromPdf(formData);
 
       setGeneratedQuiz(response.data);
     } catch (err) {
@@ -183,7 +187,7 @@ const AiAssistant = () => {
     const q = generatedQuiz.questions[quizIdx];
     setExplainingIdx(quizIdx);
     try {
-      const response = await api.post('/api/ai/explain', {
+      const response = await explainQuestionAnswer({
         question: q.question,
         correctAnswer: q.correctAnswer,
         optionA: q.optionA,
@@ -211,7 +215,7 @@ const AiAssistant = () => {
     if (!user) return;
     setLoadingAnalytics(true);
     try {
-      const response = await api.get(`/api/ai/analytics/recommendations/${user.id}`);
+      const response = await fetchAiRecommendations(user.id);
       setAnalytics(response.data);
     } catch (err) {
       console.error(err);
@@ -227,7 +231,7 @@ const AiAssistant = () => {
     const fetchRecommendations = async () => {
       setLoadingAnalytics(true);
       try {
-        const response = await api.get(`/api/ai/analytics/recommendations/${user.id}`);
+        const response = await fetchAiRecommendations(user.id);
         if (!cancelled) setAnalytics(response.data);
       } catch (err) {
         console.error(err);
@@ -252,10 +256,7 @@ const AiAssistant = () => {
     setSendingChat(true);
 
     try {
-      const response = await api.post('/api/ai/chat', {
-        userId: user.id,
-        message: userText
-      });
+      const response = await askAiAssistant(user.id, userText);
       setChatHistory(prev => [...prev, { sender: 'assistant', text: response.data.response }]);
     } catch (err) {
       console.error(err);
@@ -273,10 +274,7 @@ const AiAssistant = () => {
     setGeneratingPath(true);
     setLearningPathResult('');
     try {
-      const response = await api.post('/api/ai/learning-path', {
-        userId: user.id,
-        topicInterest: learningPathTopic
-      });
+      const response = await generateLearningPath(user.id, learningPathTopic);
       setLearningPathResult(response.data.learningPath);
     } catch (err) {
       console.error(err);

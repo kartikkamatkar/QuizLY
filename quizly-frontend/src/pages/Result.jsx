@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react';
 import { useLocation, useParams, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiAward, FiTrendingUp, FiBookOpen, FiGrid, FiActivity } from 'react-icons/fi';
-import api from '../api/axios';
+import { fetchAttemptById } from '../services/attemptService';
+import { fetchQuizById } from '../services/quizService';
+import { calculateAccuracyPercentage } from '../utils/formatUtils';
 
 const Result = () => {
   const { attemptId } = useParams();
@@ -21,11 +23,11 @@ const Result = () => {
     let cancelled = false;
     const fetchAttemptResult = async (id) => {
       try {
-        const attemptResponse = await api.get(`/api/attempts/${id}`);
+        const attemptResponse = await fetchAttemptById(id);
         const attempt = attemptResponse.data;
         const score = attempt.score;
         const total = attempt.totalQuestions;
-        const percentage = total > 0 ? (score / total) * 100 : 0;
+        const percentage = calculateAccuracyPercentage(score, total);
 
         let feedback = '';
         if (percentage >= 80) feedback = 'Excellent! Great job!';
@@ -38,7 +40,7 @@ const Result = () => {
         }
 
         try {
-          const quizResponse = await api.get(`/api/quizzes/${attempt.quizId}`);
+          const quizResponse = await fetchQuizById(attempt.quizId);
           if (!cancelled) setQuizTitle(quizResponse.data.title);
         } catch (err) {
           console.error('Quiz details not available', err);

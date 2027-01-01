@@ -2,27 +2,16 @@ import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiMenu, FiX, FiLogOut, FiGrid, FiList, FiAward, FiShield, FiUser, FiZap, FiCpu } from 'react-icons/fi';
+import { clearAuthSession, safeParseUser } from '../utils/storageUtils';
 
 const Navbar = () => {
-  const readStoredUser = () => {
-    const userData = localStorage.getItem('user');
-    if (!userData) return null;
-    try {
-      return JSON.parse(userData);
-    } catch (e) {
-      console.error('Error parsing user data', e);
-      return null;
-    }
-  };
-
   const [isOpen, setIsOpen] = useState(false);
-  const [user, setUser] = useState(readStoredUser);
+  const [user, setUser] = useState(() => safeParseUser());
   const navigate = useNavigate();
   const location = useLocation();
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearAuthSession();
     setUser(null);
     setIsOpen(false);
     navigate('/');
