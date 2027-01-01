@@ -55,7 +55,7 @@ public class AuthController {
             String msg = authService.registerUser(user);
             return ResponseEntity.ok(msg);
         } catch (IllegalStateException ex) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(ex.getMessage());
+            return ResponseEntity.status(HttpStatus.CONFLICT).body("Unable to register user");
         }
     }
 
@@ -75,7 +75,7 @@ public class AuthController {
             AuthResponse response = authService.verifyOtp(request);
             return ResponseEntity.ok(response);
         } catch (Exception ex) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Invalid or expired OTP");
         }
     }
 
@@ -89,7 +89,7 @@ public class AuthController {
             AuthResponse response = authService.refreshAccessToken(token);
             return ResponseEntity.ok(response);
         } catch (Exception ex) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid or expired refresh token");
         }
     }
 
