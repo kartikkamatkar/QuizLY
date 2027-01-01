@@ -12,6 +12,9 @@ env:
   REGISTRY: docker.io
   IMAGE_NAME: kartikkamatkar/quizly
 
+permissions:
+  contents: read
+
 jobs:
 
   build:

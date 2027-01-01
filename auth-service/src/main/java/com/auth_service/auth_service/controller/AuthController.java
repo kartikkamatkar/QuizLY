@@ -65,7 +65,7 @@ public class AuthController {
             AuthResponse response = authService.loginUser(user);
             return ResponseEntity.ok(response);
         } catch (Exception ex) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid credentials");
         }
     }
 
