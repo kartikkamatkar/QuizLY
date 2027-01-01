@@ -1,18 +1,25 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  FiCpu, FiCheckSquare, FiAlertCircle, FiBookOpen,
-  FiMessageSquare, FiTrendingUp, FiActivity, FiArrowRight,
-  FiPlus, FiUpload, FiPlay, FiFileText, FiAward, FiSend,
-  FiChevronRight, FiZap, FiCheck, FiX, FiInfo
+  FiCpu, FiAlertCircle, FiBookOpen,
+  FiMessageSquare, FiTrendingUp, FiActivity,
+  FiUpload, FiFileText, FiSend,
+  FiChevronRight, FiX
 } from 'react-icons/fi';
-import api from '../api/axios';
+import { getErrorMessage } from '../utils/errorUtils';
+import { safeParseUser } from '../utils/storageUtils';
+import {
+  askAiAssistant,
+  explainQuestionAnswer,
+  fetchAiRecommendations,
+  generateAiQuiz,
+  generateAiQuizFromPdf,
+  generateLearningPath,
+} from '../services/aiService';
+import categories from '../data/categories.json';
 
 const AiAssistant = () => {
-  const [user, setUser] = useState(() => {
-    const userData = localStorage.getItem('user');
-    return userData ? JSON.parse(userData) : null;
-  });
+  const [user] = useState(() => safeParseUser());
   const [activeTab, setActiveTab] = useState('generator'); // generator, coach, chatbot
 
   // Quiz Generator States
@@ -52,12 +59,6 @@ const AiAssistant = () => {
 
   const chatEndRef = useRef(null);
 
-  const categories = ['JAVA', 'SPRING', 'REACT', 'DSA', 'DBMS', 'OS', 'CN', 'APTITUDE'];
-
-  useEffect(() => {
-    // Loaded user synchronously, no-op here
-  }, []);
-
   useEffect(() => {
     if (chatEndRef.current) {
       chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
@@ -89,7 +90,13 @@ const AiAssistant = () => {
 
   const handleFileSelect = (e) => {
     if (e.target.files && e.target.files[0]) {
-      setPdfFile(e.target.files[0]);
+      const file = e.target.files[0];
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        setPdfFile(file);
+      } else {
+        alert('Please select a valid PDF document.');
+        e.target.value = '';
+      }
     }
   };
 
@@ -107,7 +114,7 @@ const AiAssistant = () => {
     setAiExplanations({});
 
     try {
-      const response = await api.post('/api/ai/quiz/generate', {
+      const response = await generateAiQuiz({
         title,
         topic,
         category,
@@ -118,7 +125,7 @@ const AiAssistant = () => {
       setGeneratedQuiz(response.data);
     } catch (err) {
       console.error(err);
-      setError(typeof err.response?.data === 'string' ? err.response.data : (err.response?.data?.message || err.response?.data?.error || 'Failed to generate quiz. Please try again.'));
+      setError(getErrorMessage(err, 'Failed to generate quiz. Please try again.'));
     } finally {
       setGenerating(false);
     }
@@ -146,16 +153,12 @@ const AiAssistant = () => {
       formData.append('difficulty', difficulty);
       formData.append('questionCount', qCount);
 
-      const response = await api.post('/api/ai/quiz/generate-from-pdf', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data'
-        }
-      });
+      const response = await generateAiQuizFromPdf(formData);
 
       setGeneratedQuiz(response.data);
     } catch (err) {
       console.error(err);
-      setError(typeof err.response?.data === 'string' ? err.response.data : (err.response?.data?.message || err.response?.data?.error || 'Failed to generate quiz from PDF. Please check backend config.'));
+      setError(getErrorMessage(err, 'Failed to generate quiz from PDF. Please check backend config.'));
     } finally {
       setGenerating(false);
     }
@@ -184,7 +187,7 @@ const AiAssistant = () => {
     const q = generatedQuiz.questions[quizIdx];
     setExplainingIdx(quizIdx);
     try {
-      const response = await api.post('/api/ai/explain', {
+      const response = await explainQuestionAnswer({
         question: q.question,
         correctAnswer: q.correctAnswer,
         optionA: q.optionA,
@@ -207,12 +210,12 @@ const AiAssistant = () => {
     }
   };
 
-  // Load Weak Topics & Dynamic Recommendations
+  // Manual refresh helper for coach buttons
   const loadCoachAnalytics = async () => {
     if (!user) return;
     setLoadingAnalytics(true);
     try {
-      const response = await api.get(`/api/ai/analytics/recommendations/${user.id}`);
+      const response = await fetchAiRecommendations(user.id);
       setAnalytics(response.data);
     } catch (err) {
       console.error(err);
@@ -223,10 +226,24 @@ const AiAssistant = () => {
 
   // Trigger coach loading when active tab changes
   useEffect(() => {
-    if (activeTab === 'coach' && !analytics && user) {
-      loadCoachAnalytics();
-    }
-  }, [activeTab, user]);
+    if (activeTab !== 'coach' || analytics || !user) return;
+    let cancelled = false;
+    const fetchRecommendations = async () => {
+      setLoadingAnalytics(true);
+      try {
+        const response = await fetchAiRecommendations(user.id);
+        if (!cancelled) setAnalytics(response.data);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (!cancelled) setLoadingAnalytics(false);
+      }
+    };
+    fetchRecommendations();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, analytics, user]);
 
   // Send RAG Chat message
   const handleSendChat = async (e) => {
@@ -239,10 +256,7 @@ const AiAssistant = () => {
     setSendingChat(true);
 
     try {
-      const response = await api.post('/api/ai/chat', {
-        userId: user.id,
-        message: userText
-      });
+      const response = await askAiAssistant(user.id, userText);
       setChatHistory(prev => [...prev, { sender: 'assistant', text: response.data.response }]);
     } catch (err) {
       console.error(err);
@@ -260,10 +274,7 @@ const AiAssistant = () => {
     setGeneratingPath(true);
     setLearningPathResult('');
     try {
-      const response = await api.post('/api/ai/learning-path', {
-        userId: user.id,
-        topicInterest: learningPathTopic
-      });
+      const response = await generateLearningPath(user.id, learningPathTopic);
       setLearningPathResult(response.data.learningPath);
     } catch (err) {
       console.error(err);
@@ -699,17 +710,17 @@ const AiAssistant = () => {
                             <div className="space-y-4">
                               <div>
                                 <span className="text-[10px] text-neutral-500 font-mono uppercase font-bold block mb-0.5">XP Points</span>
-                                <span className="text-3xl font-display font-bold text-white font-mono tracking-tight">{analytics.xpPoints || 120}</span>
+                                <span className="text-3xl font-display font-bold text-white font-mono tracking-tight">{analytics.xpPoints ?? 0}</span>
                               </div>
 
                               <div>
                                 <span className="text-[10px] text-neutral-500 font-mono uppercase font-bold block mb-0.5">Active Streak</span>
-                                <span className="text-3xl font-display font-bold text-white font-mono tracking-tight">{analytics.streakDays || 3} Days</span>
+                                <span className="text-3xl font-display font-bold text-white font-mono tracking-tight">{analytics.streakDays ?? 0} Days</span>
                               </div>
 
                               <div>
                                 <span className="text-[10px] text-neutral-500 font-mono uppercase font-bold block mb-0.5">User Level</span>
-                                <span className="text-3xl font-display font-bold text-white font-mono tracking-tight">Lvl {analytics.userLevel || 2}</span>
+                                <span className="text-3xl font-display font-bold text-white font-mono tracking-tight">Lvl {analytics.userLevel ?? 1}</span>
                               </div>
                             </div>
                           </div>

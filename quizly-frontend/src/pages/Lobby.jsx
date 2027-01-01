@@ -1,23 +1,30 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { FiUsers, FiClock, FiPlay, FiShare2, FiCheckSquare, FiAlertCircle, FiCheck, FiAward, FiTrendingUp } from 'react-icons/fi';
-import api from '../api/axios';
+import { API_BASE_URL } from '../config/env';
+import { getErrorMessage } from '../utils/errorUtils';
+import { safeParseUser } from '../utils/storageUtils';
+import {
+  fetchCompetitionRoom,
+  startCompetitionRest,
+  submitCompetitionScoreRest,
+} from '../services/competitionService';
+import { fetchQuestionsByCategory, fetchQuestionsPage } from '../services/quizService';
 
 const Lobby = () => {
   const { roomCode } = useParams();
   const navigate = useNavigate();
-  const [user, setUser] = useState(() => {
-    const userData = localStorage.getItem('user');
-    return userData ? JSON.parse(userData) : null;
-  });
+  const [user] = useState(() => safeParseUser());
 
   // Lobby States
   const [competition, setCompetition] = useState(null);
   const [participants, setParticipants] = useState([]);
   const [status, setStatus] = useState('LOBBY'); // "LOBBY", "ACTIVE", "COMPLETED"
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(() => Boolean(safeParseUser()));
+  const [error, setError] = useState(() =>
+    safeParseUser() ? '' : 'You must be signed in to join a competition.'
+  );
   const [copied, setCopied] = useState(false);
 
   // Active Test States
@@ -33,156 +40,99 @@ const Lobby = () => {
   const timerInterval = useRef(null);
   const stompClientRef = useRef(null);
   const competitionRef = useRef(null);
+  const questionsRef = useRef([]);
+  const answersRef = useRef({});
+  const userRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const submitQuizScoreRef = useRef(null);
 
-  // Update competitionRef when competition changes
   useEffect(() => {
     competitionRef.current = competition;
   }, [competition]);
 
   useEffect(() => {
-    if (user) {
-      initializeLobby(user);
-    } else {
-      setError('You must be signed in to join a competition.');
-      setLoading(false);
-    }
+    questionsRef.current = questions;
+  }, [questions]);
 
-    return () => {
-      disconnectWebSocket();
-      clearInterval(pollInterval.current);
-      clearInterval(timerInterval.current);
-    };
-  }, [roomCode]);
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   const disconnectWebSocket = () => {
     if (stompClientRef.current) {
       try {
         stompClientRef.current.disconnect();
       } catch (e) {
-        console.error("Error disconnecting WebSocket:", e);
+        console.error('Error disconnecting WebSocket:', e);
       }
       stompClientRef.current = null;
     }
   };
 
-  const connectWebSocket = (currentUser, initialComp) => {
-    if (!window.SockJS || !window.Stomp) {
-      console.warn("SockJS/Stomp not available. Falling back to HTTP polling.");
-      initializeHttpPolling(currentUser);
-      return;
-    }
-
-    try {
-      const socket = new window.SockJS('http://localhost:6063/ws'); // Route via API Gateway
-      const client = window.Stomp.over(socket);
-      client.debug = () => {}; // Disable logs
-
-      client.connect({}, () => {
-        stompClientRef.current = client;
-
-        // Subscribe to room topics
-        client.subscribe(`/topic/room/${roomCode.toUpperCase()}`, (msg) => {
-          const payload = JSON.parse(msg.body);
-          handleWebSocketMessage(payload, currentUser, initialComp);
-        });
-
-        // Send JOIN socket mapping message
-        client.send(`/app/room/${roomCode.toUpperCase()}/join`, {}, JSON.stringify({
-          userId: currentUser.id,
-          userName: currentUser.name
-        }));
-
-      }, (err) => {
-        console.error("STOMP connection failed. Falling back to HTTP polling.", err);
-        initializeHttpPolling(currentUser);
-      });
-    } catch (e) {
-      console.error("Websocket init failed. Falling back to HTTP polling.", e);
-      initializeHttpPolling(currentUser);
-    }
+  const startTestTimer = (initialSecs) => {
+    clearInterval(timerInterval.current);
+    let secs = initialSecs;
+    timerInterval.current = setInterval(() => {
+      secs--;
+      if (!isMountedRef.current) {
+        clearInterval(timerInterval.current);
+        return;
+      }
+      setTimeRemaining(secs);
+      if (secs <= 0) {
+        clearInterval(timerInterval.current);
+        alert('Time has expired! Submitting answers.');
+        submitQuizScoreRef.current?.();
+      }
+    }, 1000);
   };
 
-  const handleWebSocketMessage = (payload, currentUser, initialComp) => {
-    console.log("WS Event:", payload);
-    switch (payload.type) {
-      case 'USER_JOINED':
-        setParticipants(payload.participants);
-        break;
-      case 'COMPETITION_STARTED':
-        setStatus('ACTIVE');
-        const activeComp = competitionRef.current || initialComp;
-        loadRandomizedQuestions(activeComp);
-        break;
-      case 'LEADERBOARD_UPDATE':
-        setParticipants(payload.participants);
-        // Completed status check
-        const allDone = payload.participants.every(p => p.submitted);
-        if (allDone) {
-          setStatus('COMPLETED');
-        }
-        break;
-      default:
-        break;
-    }
-  };
-
-  const initializeLobby = async (currentUser) => {
+  const loadRandomizedQuestions = async (compDetails) => {
+    if (!compDetails) return;
     try {
-      // 1. Load initial metadata
-      const response = await api.get(`/api/competitions/${roomCode}`);
-      const data = response.data;
+      const response = await fetchQuestionsByCategory(compDetails.category);
+      let allQuestions = response.data;
 
-      setCompetition(data.competition);
-      setParticipants(data.participants);
-      setStatus(data.competition.status);
-
-      // Restore submit state if page refreshed
-      const selfPart = data.participants.find(p => p.userId === currentUser.id);
-      if (selfPart && selfPart.submitted) {
-        setUserSubmitted(true);
+      if (!allQuestions || allQuestions.length === 0) {
+        const fallbackResp = await fetchQuestionsPage(0, 50);
+        allQuestions = fallbackResp.data.content || [];
       }
 
-      if (data.competition.status === 'ACTIVE') {
-        loadRandomizedQuestions(data.competition);
-      } else if (data.competition.status === 'COMPLETED') {
-        // Room already completed
-      } else {
-        // 2. Load WebSocket dynamic state
-        connectWebSocket(currentUser, data.competition);
-      }
+      const shuffled = [...allQuestions].sort(() => 0.5 - Math.random());
+      const sliced = shuffled.slice(0, compDetails.questionCount);
 
-      setLoading(false);
+      setQuestions(sliced);
+      questionsRef.current = sliced;
+      setTimeRemaining(compDetails.timeLimit * 60);
+      startTestTimer(compDetails.timeLimit * 60);
     } catch (err) {
-      console.error(err);
-      setError(typeof err.response?.data === 'string' ? err.response.data : (err.response?.data?.message || err.response?.data?.error || 'Failed to initialize competition lobby.'));
-      setLoading(false);
+      console.error('Error loading questions:', err);
+      setError('Could not load quiz questions. Try reloading.');
     }
-  };
-
-  const initializeHttpPolling = (currentUser) => {
-    fetchLobbyData();
-    pollInterval.current = setInterval(fetchLobbyData, 2000);
   };
 
   const fetchLobbyData = async () => {
     try {
-      const response = await api.get(`/api/competitions/${roomCode}`);
+      const response = await fetchCompetitionRoom(roomCode);
       const data = response.data;
 
       setCompetition(data.competition);
       setParticipants(data.participants);
       setStatus(data.competition.status);
 
-      const currentUserData = localStorage.getItem('user');
-      const currentUser = currentUserData ? JSON.parse(currentUserData) : null;
+      const currentUser = safeParseUser();
       if (currentUser) {
-        const selfPart = data.participants.find(p => p.userId === currentUser.id);
+        const selfPart = data.participants.find((p) => p.userId === currentUser.id);
         if (selfPart && selfPart.submitted) {
           setUserSubmitted(true);
         }
       }
 
-      if (data.competition.status === 'ACTIVE' && questions.length === 0) {
+      if (data.competition.status === 'ACTIVE' && questionsRef.current.length === 0) {
         clearInterval(pollInterval.current);
         loadRandomizedQuestions(data.competition);
       }
@@ -196,41 +146,121 @@ const Lobby = () => {
     }
   };
 
-  // Load and shuffle questions
-  const loadRandomizedQuestions = async (compDetails) => {
-    if (!compDetails) return;
-    try {
-      const response = await api.get(`/api/questions/category/${compDetails.category}`);
-      let allQuestions = response.data;
+  const initializeHttpPolling = () => {
+    fetchLobbyData();
+    pollInterval.current = setInterval(fetchLobbyData, 2000);
+  };
 
-      if (!allQuestions || allQuestions.length === 0) {
-        const fallbackResp = await api.get('/api/questions?page=0&size=50');
-        allQuestions = fallbackResp.data.content || [];
+  const handleWebSocketMessage = (payload, initialComp) => {
+    switch (payload.type) {
+      case 'USER_JOINED': {
+        setParticipants(payload.participants || []);
+        break;
       }
-
-      const shuffled = [...allQuestions].sort(() => 0.5 - Math.random());
-      const sliced = shuffled.slice(0, compDetails.questionCount);
-
-      setQuestions(sliced);
-      setTimeRemaining(compDetails.timeLimit * 60);
-      startTestTimer(compDetails.timeLimit * 60);
-    } catch (err) {
-      console.error('Error loading questions:', err);
-      setError('Could not load quiz questions. Try reloading.');
+      case 'COMPETITION_STARTED': {
+        setStatus('ACTIVE');
+        const activeComp = competitionRef.current || initialComp;
+        loadRandomizedQuestions(activeComp);
+        break;
+      }
+      case 'LEADERBOARD_UPDATE': {
+        const list = Array.isArray(payload.participants) ? payload.participants : [];
+        setParticipants(list);
+        const allDone = list.length > 0 && list.every((p) => p.submitted);
+        if (allDone || payload.status === 'COMPLETED') {
+          setStatus('COMPLETED');
+        }
+        break;
+      }
+      default:
+        break;
     }
   };
 
-  const startTestTimer = (initialSecs) => {
-    let secs = initialSecs;
-    timerInterval.current = setInterval(() => {
-      secs--;
-      setTimeRemaining(secs);
-      if (secs <= 0) {
-        clearInterval(timerInterval.current);
-        handleAutoSubmit();
-      }
-    }, 1000);
+  const connectWebSocket = (currentUser, initialComp) => {
+    if (!window.SockJS || !window.Stomp) {
+      console.warn('SockJS/Stomp not available. Falling back to HTTP polling.');
+      initializeHttpPolling();
+      return;
+    }
+
+    try {
+      const socket = new window.SockJS(`${API_BASE_URL}/ws`);
+      const client = window.Stomp.over(socket);
+      client.debug = () => {};
+
+      client.connect({}, () => {
+        stompClientRef.current = client;
+
+        client.subscribe(`/topic/room/${roomCode.toUpperCase()}`, (msg) => {
+          const payload = JSON.parse(msg.body);
+          handleWebSocketMessage(payload, initialComp);
+        });
+
+        client.send(`/app/room/${roomCode.toUpperCase()}/join`, {}, JSON.stringify({
+          userId: currentUser.id,
+          userName: currentUser.name
+        }));
+      }, (err) => {
+        console.error('STOMP connection failed. Falling back to HTTP polling.', err);
+        initializeHttpPolling();
+      });
+    } catch (e) {
+      console.error('Websocket init failed. Falling back to HTTP polling.', e);
+      initializeHttpPolling();
+    }
   };
+
+  const initializeLobby = async (currentUser) => {
+    try {
+      const response = await fetchCompetitionRoom(roomCode);
+      const data = response.data;
+
+      setCompetition(data.competition);
+      setParticipants(data.participants);
+      setStatus(data.competition.status);
+
+      const selfPart = data.participants.find((p) => p.userId === currentUser.id);
+      if (selfPart && selfPart.submitted) {
+        setUserSubmitted(true);
+      }
+
+      if (data.competition.status === 'ACTIVE') {
+        loadRandomizedQuestions(data.competition);
+      } else if (data.competition.status !== 'COMPLETED') {
+        connectWebSocket(currentUser, data.competition);
+      }
+
+      setLoading(false);
+    } catch (err) {
+      console.error(err);
+      setError(getErrorMessage(err, 'Failed to initialize competition lobby.'));
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    if (user) {
+      userRef.current = user;
+      const timerId = setTimeout(() => initializeLobby(user), 0);
+      return () => {
+        clearTimeout(timerId);
+        isMountedRef.current = false;
+        disconnectWebSocket();
+        clearInterval(pollInterval.current);
+        clearInterval(timerInterval.current);
+      };
+    }
+
+    return () => {
+      isMountedRef.current = false;
+      disconnectWebSocket();
+      clearInterval(pollInterval.current);
+      clearInterval(timerInterval.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomCode]);
 
   const handleStartCompetition = async () => {
     if (!user || !competition) return;
@@ -247,10 +277,10 @@ const Lobby = () => {
     }
 
     try {
-      await api.post(`/api/competitions/${roomCode}/start?userId=${user.id}`);
+      await startCompetitionRest(roomCode, user.id);
       fetchLobbyData();
     } catch (err) {
-      alert(typeof err.response?.data === 'string' ? err.response.data : (err.response?.data?.message || err.response?.data?.error || 'Failed to start competition.'));
+      alert(err.response?.data || 'Failed to start competition.');
     }
   };
 
@@ -269,11 +299,6 @@ const Lobby = () => {
     setCurrentIdx(prev => Math.min(questions.length - 1, prev + 1));
   };
 
-  const handleAutoSubmit = () => {
-    alert('Time has expired! Submitting answers.');
-    submitQuizScore();
-  };
-
   const handleManualSubmit = () => {
     const unansweredCount = questions.length - Object.keys(answers).length;
     let confirmMsg = 'Are you sure you want to submit?';
@@ -286,13 +311,18 @@ const Lobby = () => {
   };
 
   const submitQuizScore = async () => {
+    const activeQuestions = questionsRef.current;
+    const activeAnswers = answersRef.current;
+    const activeUser = userRef.current;
+    if (!activeUser) return;
+
     setSubmitting(true);
     clearInterval(timerInterval.current);
 
     let score = 0;
-    questions.forEach((q) => {
-      const userAns = answers[q.id];
-      if (userAns && userAns.toLowerCase() === q.correctAnswer.toLowerCase()) {
+    activeQuestions.forEach((q) => {
+      const userAns = activeAnswers[q.id];
+      if (userAns && q.correctAnswer && userAns.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase()) {
         score++;
       }
     });
@@ -300,8 +330,8 @@ const Lobby = () => {
     if (stompClientRef.current && stompClientRef.current.connected) {
       try {
         stompClientRef.current.send(`/app/room/${roomCode.toUpperCase()}/score`, {}, JSON.stringify({
-          userId: user.id,
-          score: score
+          userId: activeUser.id,
+          score
         }));
         setUserSubmitted(true);
         setSubmitting(false);
@@ -312,19 +342,20 @@ const Lobby = () => {
     }
 
     try {
-      await api.post(`/api/competitions/${roomCode}/submit`, {
-        userId: user.id,
-        score: score
-      });
+      await submitCompetitionScoreRest(roomCode, activeUser.id, score);
       setUserSubmitted(true);
       setSubmitting(false);
-      initializeHttpPolling(user);
+      initializeHttpPolling(activeUser);
     } catch (err) {
       console.error('Error submitting score:', err);
-      setError('Failed to submit score. Try again.');
+      setError(getErrorMessage(err, 'Failed to submit score. Try again.'));
       setSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    submitQuizScoreRef.current = submitQuizScore;
+  });
 
   const copyShareLink = () => {
     const shareUrl = `${window.location.origin}/lobby/${roomCode}`;

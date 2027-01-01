@@ -1,0 +1,38 @@
+[
+  {
+    "id": "sample-1",
+    "question": "What is Spring Cloud Config Server primarily used for?",
+    "category": "SPRING",
+    "difficulty": "EASY",
+    "topic": "Spring Cloud Config",
+    "optionA": "Service discovery across dynamic nodes",
+    "optionB": "Centralized externalized configuration management",
+    "optionC": "Client-side HTTP load balancing",
+    "optionD": "Distributed trace collection",
+    "correctAnswer": "Centralized externalized configuration management"
+  },
+  {
+    "id": "sample-2",
+    "question": "Which Redis data structure powers QuizLY's real-time leaderboard?",
+    "category": "DBMS",
+    "difficulty": "MEDIUM",
+    "topic": "Redis",
+    "optionA": "Hash",
+    "optionB": "List",
+    "optionC": "Sorted Set (ZSet)",
+    "optionD": "HyperLogLog",
+    "correctAnswer": "Sorted Set (ZSet)"
+  },
+  {
+    "id": "sample-3",
+    "question": "What is the time complexity of inserting a member into a Redis Sorted Set?",
+    "category": "DSA",
+    "difficulty": "MEDIUM",
+    "topic": "Time Complexity",
+    "optionA": "O(1)",
+    "optionB": "O(log N)",
+    "optionC": "O(N)",
+    "optionD": "O(N log N)",
+    "correctAnswer": "O(log N)"
+  }
+]

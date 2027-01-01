@@ -1,28 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiMenu, FiX, FiLogOut, FiGrid, FiList, FiAward, FiShield, FiUser, FiZap, FiCpu } from 'react-icons/fi';
+import { clearAuthSession, safeParseUser } from '../utils/storageUtils';
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => safeParseUser());
   const navigate = useNavigate();
   const location = useLocation();
 
-  useEffect(() => {
-    const userData = localStorage.getItem('user');
-    if (userData) {
-      try {
-        setUser(JSON.parse(userData));
-      } catch (e) {
-        console.error('Error parsing user data', e);
-      }
-    }
-  }, [location]);
-
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearAuthSession();
     setUser(null);
     setIsOpen(false);
     navigate('/');
@@ -131,6 +120,7 @@ const Navbar = () => {
             {/* Mobile Menu Button */}
             <button
                 onClick={() => setIsOpen(!isOpen)}
+                aria-label={isOpen ? 'Close navigation menu' : 'Open navigation menu'}
                 className="md:hidden p-2.5 text-mono-gray-400 hover:text-white focus:outline-none transition-all duration-200 cursor-pointer rounded-lg hover:bg-mono-gray-900"
             >
               {isOpen ? <FiX size={24} /> : <FiMenu size={24} />}

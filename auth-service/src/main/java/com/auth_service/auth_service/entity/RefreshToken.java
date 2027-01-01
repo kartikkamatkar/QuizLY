@@ -1,27 +1,23 @@
 package com.auth_service.auth_service.entity;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+
 import java.util.Date;
 
 @Entity
-@Table(name = "refresh_tokens")
-public class RefreshToken {
-
+public class RefreshToken
+{
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(nullable = false, unique = true)
-    private String token;
-
-    @Column(nullable = false)
+    private String token ;
     private Date expirydate;
+    private String name;
+    public RefreshToken(){
 
-    @OneToOne
-    @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = false)
-    private User user;
-
-    public RefreshToken() {
     }
 
     public Long getId() {
@@ -48,11 +44,11 @@ public class RefreshToken {
         this.expirydate = expirydate;
     }
 
-    public User getUser() {
-        return user;
+    public String getName() {
+        return name;
     }
 
-    public void setUser(User user) {
-        this.user = user;
+    public void setName(String name) {
+        this.name = name;
     }
 }

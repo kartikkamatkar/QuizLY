@@ -15,103 +15,50 @@ public class AttemptController {
 
     private final AttemptService attemptService;
 
-    public AttemptController(AttemptService attemptService) {
+    public AttemptController(
+            AttemptService attemptService) {
+
         this.attemptService = attemptService;
     }
 
     @PostMapping
     public AttemptResponse saveAttempt(
-            @Valid @RequestBody AttemptRequest request,
-            @RequestHeader(value = "X-User-Id", required = false) String xUserId) {
-
-        if (xUserId != null && !xUserId.isEmpty()) {
-            Long headerUserId = Long.valueOf(xUserId);
-            if (!headerUserId.equals(request.getUserId())) {
-                throw new SecurityException("Unauthorized: User ID mismatch (BOLA)");
-            }
-        } else {
-            throw new SecurityException("Unauthorized: Missing user identification header");
-        }
+            @Valid @RequestBody AttemptRequest request) {
 
         return attemptService.saveAttempt(request);
     }
 
     @GetMapping("/{id}")
     public AttemptResponse getAttemptById(
-            @PathVariable Long id,
-            @RequestHeader(value = "X-User-Id", required = false) String xUserId,
-            @RequestHeader(value = "X-User-Role", required = false) String xUserRole) {
+            @PathVariable Long id) {
 
-        AttemptResponse response = attemptService.getAttemptById(id);
-
-        if (xUserId != null && !xUserId.isEmpty()) {
-            Long headerUserId = Long.valueOf(xUserId);
-            boolean isAdmin = "ADMIN".equalsIgnoreCase(xUserRole);
-            if (!headerUserId.equals(response.getUserId()) && !isAdmin) {
-                throw new SecurityException("Unauthorized: Access denied to this attempt (BOLA)");
-            }
-        } else {
-            throw new SecurityException("Unauthorized: Missing user identification header");
-        }
-
-        return response;
+        return attemptService.getAttemptById(id);
     }
 
-    @GetMapping("/dashboard/user/{userId}")
+    @GetMapping("dashboard/user/{userId}")
     public List<AttemptResponse> getAttemptsByUserId(
-            @PathVariable Long userId,
-            @RequestHeader(value = "X-User-Id", required = false) String xUserId,
-            @RequestHeader(value = "X-User-Role", required = false) String xUserRole) {
-
-        if (xUserId != null && !xUserId.isEmpty()) {
-            Long headerUserId = Long.valueOf(xUserId);
-            boolean isAdmin = "ADMIN".equalsIgnoreCase(xUserRole);
-            if (!headerUserId.equals(userId) && !isAdmin) {
-                throw new SecurityException("Unauthorized: Access denied to other user's dashboard (BOLA)");
-            }
-        } else {
-            throw new SecurityException("Unauthorized: Missing user identification header");
-        }
+            @PathVariable Long userId) {
 
         return attemptService.getAttemptsByUserId(userId);
     }
 
     @GetMapping
-    public List<AttemptResponse> getAllAttempts(
-            @RequestHeader(value = "X-User-Role", required = false) String xUserRole) {
-        
-        // Only Admin can list all attempts in the system
-        if (xUserRole == null || !"ADMIN".equalsIgnoreCase(xUserRole)) {
-            throw new SecurityException("Unauthorized: Admin privilege required");
-        }
+    public List<AttemptResponse> getAllAttempts() {
 
         return attemptService.getAllAttempts();
     }
 
     @DeleteMapping("/{id}")
     public String deleteAttempt(
-            @PathVariable Long id,
-            @RequestHeader(value = "X-User-Id", required = false) String xUserId,
-            @RequestHeader(value = "X-User-Role", required = false) String xUserRole) {
-
-        AttemptResponse response = attemptService.getAttemptById(id);
-
-        if (xUserId != null && !xUserId.isEmpty()) {
-            Long headerUserId = Long.valueOf(xUserId);
-            boolean isAdmin = "ADMIN".equalsIgnoreCase(xUserRole);
-            if (!headerUserId.equals(response.getUserId()) && !isAdmin) {
-                throw new SecurityException("Unauthorized: Access denied to delete this attempt (BOLA)");
-            }
-        } else {
-            throw new SecurityException("Unauthorized: Missing user identification header");
-        }
+            @PathVariable Long id) {
 
         attemptService.deleteAttempt(id);
+
         return "Attempt Deleted Successfully";
     }
-
     @GetMapping("/leaderboard")
     public List<LeaderboardResponse> getLeaderboard() {
+
         return attemptService.getLeaderboard();
     }
 }

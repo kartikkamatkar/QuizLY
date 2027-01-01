@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { FiSearch, FiBookOpen, FiClock, FiGrid, FiArrowRight, FiSliders } from 'react-icons/fi';
-import api from '../api/axios';
+import { FiSearch, FiBookOpen, FiClock, FiSliders } from 'react-icons/fi';
+import { fetchAllQuizzes } from '../services/quizService';
+import categoryList from '../data/categories.json';
+import difficultyList from '../data/difficulties.json';
 
 const QuizList = () => {
   const [quizzes, setQuizzes] = useState([]);
@@ -13,24 +15,26 @@ const QuizList = () => {
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [difficultyFilter, setDifficultyFilter] = useState('ALL');
 
-  // Include APTITUDE category
-  const categories = ['ALL', 'JAVA', 'SPRING', 'REACT', 'DSA', 'DBMS', 'OS', 'CN', 'APTITUDE'];
-  const difficulties = ['ALL', 'EASY', 'MEDIUM', 'HARD'];
+  const categories = ['ALL', ...categoryList];
+  const difficulties = ['ALL', ...difficultyList];
 
   useEffect(() => {
-    fetchQuizzes();
+    let cancelled = false;
+    const loadQuizzes = async () => {
+      try {
+        const response = await fetchAllQuizzes();
+        if (!cancelled) setQuizzes(response.data);
+      } catch (error) {
+        console.error('Error fetching quizzes:', error);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    loadQuizzes();
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  const fetchQuizzes = async () => {
-    try {
-      const response = await api.get('/api/quizzes');
-      setQuizzes(response.data);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching quizzes:', error);
-      setLoading(false);
-    }
-  };
 
   // Filtering function
   const filteredQuizzes = quizzes.filter((quiz) => {
@@ -178,7 +182,7 @@ const QuizList = () => {
                       >
                         <Link
                             to={`/quiz/${quiz.id}`}
-                            className="group block p-6 lg:p-7 bg-mono-gray-900 border border-mono-gray-800 rounded-2xl hover:border-white transition-all duration-300 relative overflow-hidden flex flex-col justify-between h-full hover:shadow-[0_0_25px_rgba(255,255,255,0.1)]"
+                            className="group p-6 lg:p-7 bg-mono-gray-900 border border-mono-gray-800 rounded-2xl hover:border-white transition-all duration-300 relative overflow-hidden flex flex-col justify-between h-full hover:shadow-[0_0_25px_rgba(255,255,255,0.1)]"
                         >
                           {/* Glow background accent */}
                           <div className="absolute -top-12 -right-12 w-24 h-24 bg-white/5 blur-2xl rounded-full group-hover:bg-white/10 transition-all duration-300" />

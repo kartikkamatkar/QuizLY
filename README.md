@@ -1,190 +1,144 @@
-# QuizLY 🧠 — Enterprise-Grade Distributed AI Quiz Platform
+# QuizLY — Distributed AI-Powered Quiz & Live Competition Platform
 
-QuizLY is a high-performance, resilient, microservice-based AI quiz platform built using Java 21, Spring Boot, Spring Cloud, Kafka, Redis, PostgreSQL, and Spring AI. It features service discovery, centralized configurations, distributed tracing, live WebSockets tournaments, vector-based RAG learning assistance, and automatic PDF-to-quiz synthesis..
+**GitHub Repository:** https://github.com/kartikkamatkar/QuizLY
+
+QuizLY is a full-stack, microservice-based quiz, learning, and live multiplayer competition platform built with **Java 21**, **Spring Boot 3.4.4**, **Spring Cloud 2024.0.1**, **Spring AI 1.0.1**, **Apache Kafka**, **Redis**, **PostgreSQL**, **Qdrant**, **WebSockets (STOMP)**, and a **React 19 + Vite 8 + Tailwind CSS v4** SPA.
+
+> **New here?** Run `.\scripts\setup.ps1` (Windows) or `./scripts/setup.sh` (Linux/macOS), then `docker compose up --build -d` to launch the entire platform with auto-generated local secrets—no hardcoded credentials anywhere.
 
 ---
 
-## 🏗️ System Architecture
+## Documentation Suite
 
-```mermaid
-graph TD
-    %% Clients
-    ReactUI["React Vite SPA (Port 5173)"] --> Gateway["Spring Cloud Gateway (Port 6063)"]
+| Document | Purpose |
+| :--- | :--- |
+| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | System diagrams, data flow, module roles, and trade-offs |
+| [`docs/SETUP.md`](./docs/SETUP.md) | Step-by-step setup for any machine (Docker & local dev) + troubleshooting |
+| [`docs/FEATURES.md`](./docs/FEATURES.md) | Feature breakdown and internal working |
+| [`docs/API.md`](./docs/API.md) | Complete REST & WebSocket/STOMP endpoint reference with examples |
+| [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) | Coding standards, formatting, and Git workflow |
+| [`docs/INTERVIEW_GUIDE.md`](./docs/INTERVIEW_GUIDE.md) | Placement & system design Q&A, design patterns, and security talking points |
+| [`devops/README.md`](./devops/README.md) | Kubernetes manifests and observability configurations |
 
-    %% Infrastructure & Discovery
-    Gateway -.-> Eureka["Eureka Discovery Server (Port 8761)"]
-    ConfigServer["Config Server (Port 8888)"] -.-> GitRepo["Local Config Git Repo (config-repo)"]
-    
-    %% Microservices
-    Gateway --> AuthService["Auth Service (Port 9090)"]
-    Gateway --> QuizService["Quiz Service (Port 6060)"]
-    Gateway --> AttemptService["Attempt Service (Port 6061)"]
-    Gateway --> CompService["Competition Service (Port 6062)"]
-    Gateway --> AIService["AI Service (Port 6065)"]
+---
 
-    %% Service to Service Feign Communication
-    QuizService -- OpenFeign --> AttemptService
-    AIService -- OpenFeign --> QuizService
-    AIService -- OpenFeign --> AttemptService
+## Key Features
 
-    %% Databases & Messaging
-    AuthService --> DB_Auth[(PostgreSQL: auth_core)]
-    QuizService --> DB_Quiz[(PostgreSQL: quizly)]
-    AttemptService --> DB_Attempt[(PostgreSQL: quizly)]
-    CompService --> DB_Comp[(PostgreSQL: quizly)]
-    
-    AttemptService --> RedisCache[(Redis: Leaderboard Cache)]
-    CompService --> WSSockets["WebSockets (STOMP Broker)"]
-    
-    %% Kafka pipeline
-    QuizService -- Publish events --> KafkaBroker[("Apache Kafka (Port 9092)")]
-    AttemptService -- Publish events --> KafkaBroker
-    CompService -- Publish events --> KafkaBroker
-    
-    %% AI Stack
-    AIService --> SpringAI["Spring AI Framework"]
-    SpringAI --> Ollama["Local Ollama (llama3 & nomic-embed-text)"]
-    SpringAI --> SimpleVectorStore["SimpleVectorStore (In-Memory RAG Context)"]
-    
-    %% Observability Stack
-    Services[All Microservices] --> Prometheus["Prometheus (Metrics: Port 9090)"]
-    Prometheus --> Grafana["Grafana (Dashboards: Port 3000)"]
-    
-    Services --> Zipkin["Zipkin Server (Tracing: Port 9411)"]
-    
-    Services --> Logstash["ELK Stack: Elasticsearch & Kibana (Logs)"]
-    Services --> Promtail["Loki Stack (Logs: Port 3100)"]
+- **Secure Auth & Gamification:** OTP-verified registration, password reset, stateless JWT auth with Redis blacklisting, XP, levels, UTC streaks, and unlockable badges.
+- **Quiz Catalog & Timed Attempts:** Category/difficulty filtering driven by external JSON metadata (`quizly-frontend/src/data/`), server-side grading, and Admin CRUD panel.
+- **Real-Time Leaderboards & Analytics:** Redis Sorted Sets (`ZSet`) with cache-aside priming, async Kafka `quiz-attempted` events, and weak-topic analytics.
+- **Live Multiplayer Arena:** Room-code lobbies over STOMP/WebSockets with automatic REST + HTTP-polling fallback.
+- **AI Hub (RAG + PDF-to-Quiz):** Spring AI quiz synthesis from prompts or PDFs (Apache PDFBox), explanations, difficulty evaluation, and 4-week study paths (with zero-cost offline mock mode).
+- **One-Command Any-Machine Deployment:** Dockerized Nginx frontend + all 8 microservices + infrastructure + observability stack driven strictly by `.env`.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Backend** | Java 21, Spring Boot 3.4.4, Spring Cloud 2024.0.1 (Gateway, Eureka, Config, OpenFeign), Spring Security, JJWT, Spring AI 1.0.1, Apache PDFBox 3.0.1 |
+| **Data & Messaging** | PostgreSQL 15 (`auth_core`, `quizly`), Redis 7 (`ZSet`, TTL keys), Apache Kafka + Zookeeper, Qdrant Vector DB |
+| **Real-Time** | WebSockets (STOMP + SockJS) |
+| **Frontend** | React 19, Vite 8, Tailwind CSS v4, React Router v7, Axios, Framer Motion, React Icons, ESLint 10, Prettier |
+| **DevOps & Observability** | Docker Compose, Nginx, Kubernetes manifests, GitHub Actions CI/CD, Prometheus, Grafana, Zipkin, Loki/Promtail, ELK |
+
+---
+
+## Folder Structure
+
+```text
+QuizLY/
+├── .github/workflows/deploy.yml   # GitHub Actions CI/CD (8 services + frontend)
+├── .env.example                   # Environment template (real .env is git-ignored)
+├── docker-compose.yml             # Full-stack compose (infra + 8 services + frontend)
+├── scripts/
+│   ├── setup.ps1                  # Windows bootstrap (generates .env + random secrets)
+│   └── setup.sh                   # Linux/macOS bootstrap
+├── docs/                          # Complete architecture, setup, API & interview docs
+├── config-repo/                   # Externalized Spring Cloud Config properties
+├── config-server/                 # Config Server (8888)
+├── eureka-server/                 # Eureka Service Registry (8761)
+├── api-gateway/                   # Spring Cloud Gateway + JwtGatewayFilter (6063)
+├── auth-service/                  # Auth, OTP, JWT blacklist, Kafka consumer, gamification (9090)
+├── QuizService/                   # Quizzes, questions, server-side grading (6060)
+├── attemptservice/                # Attempts, Redis ZSet leaderboard, Kafka producer (6061)
+├── competition-service/           # Live multiplayer lobbies & STOMP WebSockets (6062)
+├── ai-service/                    # Spring AI, PDFBox, Qdrant RAG, mock fallback (6065)
+├── quizly-frontend/
+│   ├── Dockerfile                 # Multi-stage Node 22 -> Nginx 1.27 build
+│   ├── nginx.conf                 # SPA fallback + /api, /auth, /ws reverse proxy
+│   ├── .env.example               # Frontend env template
+│   ├── .prettierrc                # Prettier formatting config
+│   └── src/
+│       ├── api/axios.js           # Shared Axios client + interceptors
+│       ├── config/env.js          # Centralized runtime env config
+│       ├── data/                  # External JSON (categories, difficulties, tournaments, samples)
+│       ├── services/              # Feature API modules (auth, quiz, attempt, competition, ai)
+│       ├── utils/                 # Pure helpers (error, storage, url, format)
+│       ├── component/             # Navbar, ProtectedRoute, AdminPanel
+│       ├── pages/                 # Route views
+│       └── routes/AppRoutes.jsx   # React Router routes
+└── devops/                        # K8s manifests, Prometheus, Grafana, Loki, ELK, init.sql
 ```
 
 ---
 
-## ⚡ Infrastructure Port Mapping Matrix
+## Quick Start
 
-| Service / Infrastructure Component | Port | Description |
-|:---|:---|:---|
-| **Eureka Server** | `8761` | Service Registry & Registry Dashboard |
-| **Config Server** | `8888` | Central git-backed configurations provider |
-| **API Gateway** | `6063` | Single entry point, JWT validation & routing |
-| **Auth Service** | `9090` | User accounts, credentials, JWT signer, email |
-| **Quiz Service** | `6060` | CRUD operations for quizzes, categories, questions |
-| **Attempt Service** | `6061` | Logs results, scoring, and hosts Redis sorted set leaderboard |
-| **Competition Service** | `6062` | Handles WebSocket matchmaking & live tournament rooms |
-| **AI Service** | `6065` | AI generation pipelines, PDF parsing, RAG chatbot |
-| **PostgreSQL Database** | `5432` | SQL storage for core services (`quizly` & `auth_core`) |
-| **Redis** | `6379` | Fast caching for leaderboards & session records |
-| **Apache Kafka** | `9092` | Real-time event broker |
-| **Zipkin Distributed Tracing** | `9411` | Trace viewer for request flow visualization |
-| **Grafana Dashboard** | `3000` | Analytics frontend interface for Prometheus metrics |
-
----
-
-## 🛠️ Technology Stack: "What" was used & "Why"
-
-This matrix highlights the design decisions implemented in QuizLY, explaining the engineering rationale behind every technology choice:
-
-| Technology | What it is | Why it was used in QuizLY |
-|:---|:---|:---|
-| **Spring Cloud Gateway** | API Gateway | Acts as the reverse proxy for all client calls. It handles **JWT verification** in a custom global filter, intercepts invalid requests before they reach downstream servers, and maps endpoints using Eureka load balancing (`lb://`). |
-| **Eureka Server** | Service Registry | Provides dynamic registry. Downstream microservices register their hostnames/IPs automatically. This enables client-side load balancing and avoids hardcoding IP addresses in route configurations. |
-| **Spring Cloud Config** | Central Config Server | Pulls profiles directly from a dedicated git repository (`config-repo`). Centralizes properties so configuration updates can be propagated globally without rebuilding service JARs. |
-| **OpenFeign & Resilience4j** | Declarative HTTP client + Resilience | Simplifies service-to-service calls. Paired with Resilience4j's **Circuit Breaker**, it intercepts network failures when requesting resource information and redirects execution to local fallbacks to avoid cascading service failure. |
-| **Apache Kafka** | Distributed Event Queue | Decouples services asynchronously. When a quiz is created or completed, Kafka events are emitted to coordinate messaging, study plans, and notifications without locking application threads. |
-| **Redis (Sorted Sets)** | In-Memory Data Store | Stores real-time leaderboards. By using Redis **ZSets** (`ZADD` / `ZREVRANGE`), the system retrieves high-score leaders in `O(log(N))` time complexity instead of hitting disk-bound PostgreSQL databases. |
-| **WebSockets (STOMP)** | Real-Time Protocol | Powering the Competition Service arena. Clients subscribe to STOMP topic channels (`/topic/competition/{roomCode}`) for immediate notification of score updates and opponent statuses during tournaments. |
-| **Spring AI & Ollama** | AI & Vector Database | Implements the **RAG (Retrieval-Augmented Generation)** pattern. We use the Spring AI OpenAI compatibility layer configured to query a local **Ollama** service. Chat queries are handled by `llama3`, and document embeddings are generated using `nomic-embed-text` with an in-memory `SimpleVectorStore`. |
-| **Zipkin & Micrometer** | Distributed Tracing | Adds diagnostic observability. By injecting transaction IDs into request header bags, we can trace a single API call's network travel downstream across multiple databases and microservices. |
-| **Loki, ELK, Prometheus** | Observability Triad | Loki/Elasticsearch aggregates stdout streams, Prometheus scrapes Actuator JVM metrics, and Grafana aggregates these into graphical status monitoring panels. |
-
----
-
-## 🚀 How to Run the Project
-
-### Prerequisites
-- **Java 21 JDK**
-- **Node.js** (v18+)
-- **Docker & Docker Compose**
-- **Maven** 3.8+
-
-### Step 1: Bootstrap Infrastructure
-Run Docker Compose to launch all required backing services (PostgreSQL, Redis, Kafka, Qdrant, Prometheus, Zipkin, etc.):
+### 1. Bootstrap Environment (Any Machine)
+```powershell
+# Windows PowerShell
+.\scripts\setup.ps1
+```
 ```bash
-docker-compose up -d
+# Linux / macOS
+chmod +x scripts/setup.sh && ./scripts/setup.sh
 ```
-Verify that all database instances and brokers are healthy on their standard ports.
 
-### Step 2: Set up configuration-repo
-QuizLY's Config Server is backed by a local Git repository. Navigate to `config-repo` and initialize/verify Git tracking:
+### 2. Launch Full Stack with Docker
 ```bash
-cd config-repo
-git init
-git add . .
-git commit -m "Initialize configurations properties files"
-cd ..
+docker compose up --build -d
 ```
-*Note: Config Server expects files to be committed in Git, otherwise it will throw resource loading errors.*
+Open **http://localhost:3001** (Nginx serves the React SPA and proxies `/api`, `/auth`, and `/ws` directly to `api-gateway`).
 
-### Step 3: Run the Services (in order)
-Start the services in the following order using your IDE (e.g., IntelliJ IDEA) or terminal:
-1. **Eureka Server** (`eureka-server`): Runs on `http://localhost:8761`
-2. **Config Server** (`config-server`): Runs on `http://localhost:8888`
-3. **API Gateway** (`api-gateway`): Runs on `http://localhost:6063`
-4. **Auth Service** (`auth-service`): Runs on `http://localhost:9090`
-5. **Quiz Service** (`QuizService`): Runs on `http://localhost:6060`
-6. **Attempt Service** (`attemptservice`): Runs on `http://localhost:6061`
-7. **Competition Service** (`competition-service`): Runs on `http://localhost:6062`
-8. **AI Service** (`ai-service`): Runs on `http://localhost:6065`
-
-*To compile and build JARs via terminal, run:*
+### 3. Local Development Commands
 ```bash
-mvn clean install -DskipTests
+# Frontend (inside quizly-frontend/)
+npm ci
+npm run dev      # Dev server on http://localhost:5173
+npm run lint     # ESLint check
+npm run build    # Production Vite build
+
+# Backend tests (per service)
+./mvnw test      # Windows: .\mvnw.cmd test
 ```
 
-### Step 4: Run the UI Frontend
-Navigate to the React SPA directory, install packages, and start the development server:
-```bash
-cd quizly-frontend
-npm install
-npm run dev
-```
-Open `http://localhost:5173` in your browser. All API requests are automatically routed via the Axios baseURL client to the Gateway port `6063`.
+See [`docs/SETUP.md`](./docs/SETUP.md) for detailed local setup, admin promotion, and troubleshooting.
 
 ---
 
-## 🔧 Recent Improvements & Troubleshooting
+## Environment Variables
 
-To make QuizLY more robust, secure, and fully aligned with production microservice standards, the following enhancements were resolved:
+All credentials live strictly in `.env` (git-ignored) and are never committed:
 
-1. **Declarative Feign Security Context Propagation**:
-   - *Problem*: Downstream microservices (like `attempt-service`) implement strict Broken Object Level Authorization (BOLA) security checks, validating `X-User-Id` request headers against payload user IDs. Since OpenFeign clients in `ai-service` and `QuizService` were making calls without propagating these headers, requests triggered fallback triggers (returning empty lists or failing to save attempts).
-   - *Solution*: Modified Feign Client interfaces (`AttemptServiceClient`, `AttemptClient`) to accept `@RequestHeader("X-User-Id")` parameters, passing authorization context downstream dynamically.
-2. **AI Quiz Generation Format Alignment**:
-   - *Problem*: The AI Quiz Generator prompts and static fallbacks in `ai-service` generated quiz objects where the `correctAnswer` key held the raw answer text (e.g. `"Centralized configuration management"`). Standard admin-generated quizzes store `correctAnswer` as option keys (`"optionA"`, `"optionB"`, etc.). Mismatched formats caused client score evaluations to fail and return `0`.
-   - *Solution*: Rewrote the LLM prompt instructions and the mock JSON fallback configurations in `FallbackAiConfig` to guarantee output of option keys (`optionA`/`optionB`/`optionC`/`optionD`) for `correctAnswer`.
-3. **Robust WebSocket Payload Parsing**:
-   - *Problem*: In `LobbyWebSocketController`, incoming payloads from Stomp frames were directly cast via `((Number) payload.get("userId")).longValue()`, causing `ClassCastException` failures if parameters were sent as strings.
-   - *Solution*: Implemented robust utility parsing methods (`getLongValue` and `getIntegerValue`) validating object types before casting, preventing socket connection drops.
-4. **Local Ollama AI Agent & RAG Integration**:
-   - *Problem*: The Retrieval-Augmented Generation (RAG) assistant was entirely mocked out by default, and connection attempts to external providers failed authentication.
-   - *Solution*: Configured `ai-service` to integrate with a local **Ollama** instance. We routed requests through a user-space port forwarder running on port `11435` of the host, allowing the containerized backend to communicate with the host-bound Ollama instance using `llama3` for chat and `nomic-embed-text` for document embeddings.
+- **Required (auto-generated by setup script):** `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `GRAFANA_ADMIN_PASSWORD`
+- **Optional Email OTP:** `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`
+- **Optional Live AI:** `AI_MOCK_CHAT`, `AI_MOCK_VECTORSTORE`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_API_KEY`
+- **Optional Frontend:** `VITE_API_BASE_URL`, `VITE_REQUEST_TIMEOUT_MS`
+
+See [`.env.example`](./.env.example) and [`quizly-frontend/.env.example`](./quizly-frontend/.env.example) for the complete reference.
 
 ---
 
-## 🎨 UI & Backend Connections
+## Design Patterns Used
 
-
-- **Authentication**: Login/Register requests hit `http://localhost:6063/auth/login` and `http://localhost:6063/auth/register`. A successful login returns a JWT token stored in `localStorage`, which is dynamically injected as an `Authorization: Bearer <token>` header in all subsequent API calls via Axios interceptors.
-- **AI Hub**: The interface routes requests to `/api/ai/**`, which is mapped to the AI Service through the Gateway. Here, users can ask questions to the RAG chat engine, upload a study PDF, evaluate the difficulty of questions, and get automated study guides based on their microservice progress history.
-- **Live Competitions**: Opponents pair up using match codes and establish connection channels via `/ws` WebSocket handshakes, communicating using standard STOMP topics.
+- **Architectural:** API Gateway, Service Discovery, Externalized Config, Database per Domain, Event-Driven Pub/Sub (Kafka), Cache-Aside (Redis ZSet), Circuit Breaker & Fallback (OpenFeign + Resilience4j), Graceful Degradation (WebSocket → HTTP polling).
+- **GoF / Spring:** Repository, DTO & Mapper, Chain of Responsibility (filters & interceptors), Observer (STOMP topics), Adapter (`CustomUserDetailsService`), Facade (`AiQuizGeneratorService`, `AnalyticsService`), Dynamic Proxy & Conditional Bean (`FallbackAiConfig`), Builder, Dependency Injection, Controller Advice (`GlobalExceptionHandler`).
+- **Frontend:** Route Guard (`ProtectedRoute`), State Machine (`LOBBY` → `ACTIVE` → `COMPLETED`), Ref Mirror Pattern, Modular Service Layer (`src/services/*`).
 
 ---
 
-## 🚀 DevOps & Observability Infrastructure
+## Security & Privacy Note
 
-QuizLY comes packaged with complete DevOps configurations and observability setups under the [devops/](file:///d:/Project/QuizLY/devops) folder. This includes:
-
-- **Docker-Compose backing services**: Databases, event brokers, and tracing engines (PostgreSQL, Redis, Kafka, Qdrant, Zipkin).
-- **Log Aggregation Stack**: Promtail & Loki configuration alongside Logstash pipelines for ELK.
-- **Monitoring & Metrics**: Prometheus scraping configurations and preconfigured Grafana metrics dashboards.
-- **Kubernetes Deployment manifests**: Complete declarations (`secrets`, `configmaps`, `ingress`, databases, and stateless microservice Deployments) optimized with liveness/readiness probes.
-
-For detailed information on the layout, configuration details, and running of the DevOps stack, refer to the [DevOps and Observability Guide](file:///d:/Project/QuizLY/devops/README.md)..
+No real credentials exist in the codebase. Always keep `.env` out of Git (`.gitignore` blocks `.env`, `.env.*`, and `quizly-frontend/.env*` while allowing `*.env.example`). If you previously committed real API keys or SMTP passwords on an earlier commit, rotate them in their provider dashboards immediately.

@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { FiZap, FiClock, FiAward, FiShield, FiTrendingUp, FiAlertTriangle, FiBookOpen } from 'react-icons/fi';
-import api from '../api/axios';
+import { FiZap, FiClock, FiAward, FiShield } from 'react-icons/fi';
+import { fetchAllQuizzes, startQuizSession } from '../services/quizService';
+import { fetchLeaderboard } from '../services/attemptService';
+import tournaments from '../data/tournaments.json';
 
 const Competitions = () => {
   const navigate = useNavigate();
@@ -12,7 +13,24 @@ const Competitions = () => {
   const [countdown, setCountdown] = useState({ h: 3, m: 24, s: 45 });
 
   useEffect(() => {
-    fetchQuizzesAndLeaderboard();
+    let cancelled = false;
+    const loadInitial = async () => {
+      try {
+        const [quizzesResponse, leaderboardResponse] = await Promise.all([
+          fetchAllQuizzes(),
+          fetchLeaderboard(),
+        ]);
+        if (!cancelled) {
+          setQuizzes(quizzesResponse.data);
+          setLeaderboard(leaderboardResponse.data.slice(0, 3));
+        }
+      } catch (error) {
+        console.error('Error fetching arena data:', error);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    loadInitial();
 
     // Live countdown timer for the upcoming tournament
     const timer = setInterval(() => {
@@ -20,30 +38,15 @@ const Competitions = () => {
         if (prev.s > 0) return { ...prev, s: prev.s - 1 };
         if (prev.m > 0) return { ...prev, m: prev.m - 1, s: 59 };
         if (prev.h > 0) return { h: prev.h - 1, m: 59, s: 59 };
-        clearInterval(timer);
-        return { h: 0, m: 0, s: 0 };
+        return prev;
       });
     }, 1000);
 
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, []);
-
-  const fetchQuizzesAndLeaderboard = async () => {
-    try {
-      // 1. Load available quizzes
-      const quizzesResponse = await api.get('/api/quizzes');
-      setQuizzes(quizzesResponse.data);
-
-      // 2. Load leaderboard standings
-      const leaderboardResponse = await api.get('/api/attempts/leaderboard');
-      setLeaderboard(leaderboardResponse.data.slice(0, 3)); // Only top 3 for dashboard
-
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching arena data:', error);
-      setLoading(false);
-    }
-  };
 
   const handleEnterArena = async (category) => {
     // Locate the seeded quiz matching this category
@@ -54,7 +57,7 @@ const Competitions = () => {
     }
 
     try {
-      const response = await api.get(`/api/quizzes/${targetQuiz.id}/start`);
+      const response = await startQuizSession(targetQuiz.id);
       // Start the quiz with location state
       navigate(`/quiz/take/${targetQuiz.id}`, { state: { quizSession: response.data } });
     } catch (error) {
@@ -75,46 +78,6 @@ const Competitions = () => {
       </div>
     );
   }
-
-  // Active tourney lists
-  const tournaments = [
-    {
-      id: 'dsa-gp',
-      title: 'Algorithm Grand Prix',
-      category: 'DSA',
-      desc: 'Speed traversal of sorting, graph logic, and Dynamic Programming arrays.',
-      difficulty: 'HARD',
-      timeLimit: 30,
-      reward: '200 Pts + Champion Badge'
-    },
-    {
-      id: 'java-bytecode',
-      title: 'Java JVM Bytecode Cup',
-      category: 'JAVA',
-      desc: 'Deep dive into concurrent locks, JIT compilers, GC generational collection, and reference variables.',
-      difficulty: 'MEDIUM',
-      timeLimit: 20,
-      reward: '150 Pts + Compiler Specialist'
-    },
-    {
-      id: 'sql-championship',
-      title: 'Advanced SQL Query Cup',
-      category: 'DBMS',
-      desc: 'Stark evaluation of B+ Tree index scans, 3NF schema, joins, and group aggregation HAVING clauses.',
-      difficulty: 'MEDIUM',
-      timeLimit: 20,
-      reward: '120 Pts + DB Architect'
-    },
-    {
-      id: 'aptitude-sprint',
-      title: 'Aptitude Logical Speedrun',
-      category: 'APTITUDE',
-      desc: 'Speed quantitative and deduction sprint covering ratios, percentages, sequences, and statistics.',
-      difficulty: 'EASY',
-      timeLimit: 20,
-      reward: '100 Pts + Analytical Lead'
-    }
-  ];
 
   return (
     <div className="min-h-screen pt-28 pb-16 px-6 sm:px-8 bg-black mono-grid-bg">
@@ -209,7 +172,7 @@ const Competitions = () => {
               <ul className="space-y-3.5 text-[11px] text-mono-gray-400 leading-relaxed font-sans">
                 <li className="flex items-start gap-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-white mt-1 shrink-0" />
-                  <span>Single-session attempts only. Navigating away pauses the timer but does not reset the test.</span>
+                  <span>Single-session attempts only. Stay on the page until you submit so your progress is not lost.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-white mt-1 shrink-0" />

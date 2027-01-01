@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiClock, FiPlay, FiAlertCircle, FiAward, FiBookOpen, FiArrowLeft, FiDownload } from 'react-icons/fi';
-import api from '../api/axios';
+import { fetchQuizById, startQuizSession } from '../services/quizService';
+import { isSafeHttpUrl } from '../utils/urlUtils';
 
 const QuizDetailed = () => {
   const { id } = useParams();
@@ -12,26 +13,23 @@ const QuizDetailed = () => {
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
+    const fetchQuizDetails = async () => {
+      try {
+        const response = await fetchQuizById(id);
+        setQuiz(response.data);
+        setLoading(false);
+      } catch (error) {
+        console.error('Error fetching quiz details:', error);
+        setLoading(false);
+      }
+    };
     fetchQuizDetails();
   }, [id]);
-
-  const fetchQuizDetails = async () => {
-    try {
-      // Must prepend /api to route through Gateway
-      const response = await api.get(`/api/quizzes/${id}`);
-      setQuiz(response.data);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching quiz details:', error);
-      setLoading(false);
-    }
-  };
 
   const handleStartQuiz = async () => {
     setStarting(true);
     try {
-      // Must prepend /api to route through Gateway
-      const response = await api.get(`/api/quizzes/${id}/start`);
+      const response = await startQuizSession(id);
       navigate(`/quiz/take/${id}`, { state: { quizSession: response.data } });
     } catch (error) {
       console.error('Error starting quiz:', error);
@@ -170,7 +168,7 @@ const QuizDetailed = () => {
                 )}
               </button>
 
-              {quiz.pdfUrl && (
+              {quiz.pdfUrl && isSafeHttpUrl(quiz.pdfUrl) && (
                   <a
                       href={quiz.pdfUrl}
                       target="_blank"

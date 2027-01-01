@@ -2,7 +2,9 @@ import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { FiMail, FiLock, FiArrowRight, FiCheckCircle, FiAlertCircle, FiKey, FiArrowLeft, FiShield, FiEye, FiEyeOff } from 'react-icons/fi';
-import api from '../api/axios';
+import { fetchCurrentUser, loginUser, requestPasswordReset, resetPassword } from '../services/authService';
+import { getErrorMessage } from '../utils/errorUtils';
+import { saveAuthSession } from '../utils/storageUtils';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -34,25 +36,28 @@ const Login = () => {
     setError('');
 
     try {
-      const response = await api.post('/auth/login', {
-        email,
-        password
-      });
+      const response = await loginUser(email, password);
 
-      const token = response.data.accessToken;
-      if (token === 'password required' || token === 'User not found' || token === 'Invalid Credentials') {
-        setError(token);
+      const rawData = response.data;
+      const token = typeof rawData === 'string' ? rawData.trim() : rawData?.accessToken;
+      if (
+        !token ||
+        token === 'password required' ||
+        token === 'Password required' ||
+        token === 'Email required' ||
+        token === 'User not found' ||
+        token === 'Invalid Credentials'
+      ) {
+        setError(token || 'Invalid credentials.');
         setLoading(false);
         return;
       }
 
-      localStorage.setItem('token', token);
+      saveAuthSession(token);
 
-      const userResponse = await api.get('/auth/me', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const userResponse = await fetchCurrentUser(token);
 
-      localStorage.setItem('user', JSON.stringify(userResponse.data));
+      saveAuthSession(token, userResponse.data);
       setSuccess('Signed in successfully! Redirecting...');
 
       setTimeout(() => {
@@ -62,7 +67,7 @@ const Login = () => {
 
     } catch (err) {
       console.error(err);
-      setError('Invalid username or password.');
+      setError(getErrorMessage(err, 'Invalid username or password.'));
     } finally {
       setLoading(false);
     }
@@ -79,17 +84,16 @@ const Login = () => {
     setError('');
 
     try {
-      const response = await api.post('/auth/forgetpass', {
-        email: resetEmail
-      });
+      const response = await requestPasswordReset(resetEmail);
 
-      if (response.data === 'Email not Exist ') {
+      const msg = typeof response.data === 'string' ? response.data.trim() : '';
+      if (msg === 'Email not Exist') {
         setError('No account found with this email.');
         setLoading(false);
         return;
       }
 
-      setSuccess('Password reset code sent to your email.');
+      setSuccess(msg || 'Password reset code sent to your email.');
       setTimeout(() => {
         setResetStep(2);
         setSuccess('');
@@ -98,7 +102,7 @@ const Login = () => {
 
     } catch (err) {
       console.error(err);
-      setError('Error requesting password reset code.');
+      setError(getErrorMessage(err, 'Error requesting password reset code.'));
     } finally {
       setLoading(false);
     }
@@ -120,14 +124,15 @@ const Login = () => {
     setError('');
 
     try {
-      const response = await api.post('/auth/resetpass', {
+      const response = await resetPassword({
         email: resetEmail,
         otp: otpCode,
         newPassword: newPassword
       });
 
-      if (response.data === 'OTP EXPIRED' || response.data === 'Invalid OTP ') {
-        setError(response.data);
+      const msg = typeof response.data === 'string' ? response.data.trim() : '';
+      if (msg.toUpperCase() === 'OTP EXPIRED' || msg === 'Invalid OTP') {
+        setError(msg);
         setLoading(false);
         return;
       }
