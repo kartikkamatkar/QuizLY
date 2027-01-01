@@ -1,5 +1,8 @@
 package com.quizly.competitionservice.controller;
 
+import com.quizly.competitionservice.dto.CreateCompetitionRequest;
+import com.quizly.competitionservice.dto.JoinCompetitionRequest;
+import com.quizly.competitionservice.dto.SubmitScoreRequest;
 import com.quizly.competitionservice.entity.Competition;
 import com.quizly.competitionservice.entity.Participant;
 import com.quizly.competitionservice.repository.CompetitionRepository;

@@ -1,18 +1,27 @@
-# Java
+# Java / Maven build
 target/
 *.jar
 *.war
+.mvn/wrapper/maven-wrapper.jar
 
-# Node
+# Node / Vite build
 node_modules/
 dist/
 dist-ssr/
 .vite/
 
-# IDE
+# IDE / Editors
 .idea/
 .vscode/
 *.iml
+*.iws
+*.ipr
+.classpath
+.project
+.settings/
+.factorypath
+.apt_generated/
+.sts4-cache/
 
 # Logs
 *.log

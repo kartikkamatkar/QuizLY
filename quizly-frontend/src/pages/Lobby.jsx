@@ -272,7 +272,7 @@ const Lobby = () => {
       await api.post(`/api/competitions/${roomCode}/start?userId=${user.id}`);
       fetchLobbyData();
     } catch (err) {
-      alert(err.response?.data || 'Failed to start competition.');
+      alert(typeof err.response?.data === 'string' ? err.response.data : (err.response?.data?.message || err.response?.data?.error || 'Failed to start competition.'));
     }
   };
 

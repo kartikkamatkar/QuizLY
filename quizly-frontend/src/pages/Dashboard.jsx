@@ -97,7 +97,7 @@ const Dashboard = () => {
       const comp = response.data;
       navigate(`/lobby/${comp.roomCode}`);
     } catch (err) {
-      alert(err.response?.data || 'Failed to create lobby room.');
+      alert(typeof err.response?.data === 'string' ? err.response.data : (err.response?.data?.message || err.response?.data?.error || 'Failed to create lobby room.'));
     } finally {
       setLobbyLoading(false);
     }

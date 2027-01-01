@@ -105,7 +105,8 @@ const Register = () => {
         otp: otpCode
       });
 
-      const token = otpResponse.data;
+      const tokenData = otpResponse.data;
+      const token = tokenData && tokenData.accessToken ? tokenData.accessToken : tokenData;
       if (token === 'Invalid OTP' || token === 'OTP Expired' || token === 'User Data Expired') {
         setError(token);
         setLoading(false);

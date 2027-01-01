@@ -4,15 +4,16 @@ import com.example.attemptservice.dto.AttemptRequest;
 import com.example.attemptservice.dto.AttemptResponse;
 import com.example.attemptservice.dto.DashboardResponse;
 import com.example.attemptservice.dto.LeaderboardResponse;
+import com.example.attemptservice.client.AuthServiceClient;
 import com.example.attemptservice.entity.QuizAttempt;
 import com.example.attemptservice.repository.QuizAttemptRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
 
@@ -21,18 +22,17 @@ public class AttemptService {
 
     private static final Logger log = LoggerFactory.getLogger(AttemptService.class);
     private static final int LEADERBOARD_LIMIT = 10;
-    private static final String TOPIC_QUIZ_ATTEMPTED = "quiz-attempted";
 
     private final QuizAttemptRepository attemptRepository;
     private final LeaderboardCacheService leaderboardCacheService;
-    private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final AuthServiceClient authServiceClient;
 
     public AttemptService(QuizAttemptRepository attemptRepository,
                           LeaderboardCacheService leaderboardCacheService,
-                          KafkaTemplate<String, Object> kafkaTemplate) {
+                          AuthServiceClient authServiceClient) {
         this.attemptRepository = attemptRepository;
         this.leaderboardCacheService = leaderboardCacheService;
-        this.kafkaTemplate = kafkaTemplate;
+        this.authServiceClient = authServiceClient;
     }
 
     public AttemptResponse saveAttempt(AttemptRequest request) {
@@ -63,15 +63,13 @@ public class AttemptService {
 
         AttemptResponse response = mapToResponse(savedAttempt);
 
-        // Publish asynchronously to Kafka and log async failures via CompletableFuture callback
-        if (response.getUserId() != null) {
-            kafkaTemplate.send(TOPIC_QUIZ_ATTEMPTED, response.getUserId().toString(), response)
-                    .whenComplete((result, ex) -> {
-                        if (ex != null) {
-                            log.error("Failed to publish quiz-attempted event for userId={}: {}",
-                                    response.getUserId(), ex.getMessage());
-                        }
-                    });
+        try {
+            authServiceClient.processAttemptCompleted(Map.of(
+                    "userId", response.getUserId(),
+                    "score", response.getScore(),
+                    "totalQuestions", response.getTotalQuestions()));
+        } catch (Exception e) {
+            log.warn("Could not notify auth-service gamification: {}", e.getMessage());
         }
 
         return response;

@@ -146,7 +146,7 @@ public class QuizService {
         return getQuestionsByQuizId(quizId);
     }
 
-    public SubmitQuizResponse submitQuiz(SubmitQuizRequest request) {
+    public SubmitQuizResponse submitQuiz(SubmitQuizRequest request, String xUserId) {
         if (request == null || request.getQuizId() == null) {
             throw new IllegalArgumentException("quizId is required");
         }
@@ -180,7 +180,7 @@ public class QuizService {
         attempt.setTotalQuestions(questions.size());
 
         try {
-            Object saved = attemptClient.saveAttempt(attempt);
+            Object saved = attemptClient.saveAttempt(attempt, xUserId);
             log.info("Attempt recorded via attempt-service for userId={}, quizId={}: {}",
                     request.getUserId(), request.getQuizId(), saved);
         } catch (Exception e) {

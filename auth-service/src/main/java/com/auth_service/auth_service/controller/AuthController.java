@@ -1,51 +1,47 @@
 package com.auth_service.auth_service.controller;
 
+import com.auth_service.auth_service.dto.AuthResponse;
 import com.auth_service.auth_service.dto.OTPVerifyRequest;
 import com.auth_service.auth_service.dto.ResetPasswordRequest;
 import com.auth_service.auth_service.entity.User;
 import com.auth_service.auth_service.jwt.JwtUtil;
-import com.auth_service.auth_service.repository.RegisterRepo;
-import com.auth_service.auth_service.service.EmailService;
-import com.auth_service.auth_service.service.OtpService;
-import com.auth_service.auth_service.service.RedisService;
+import com.auth_service.auth_service.repository.UserRepository;
+import com.auth_service.auth_service.service.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
 
-    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
-
     private final BCryptPasswordEncoder encoder;
     private final RedisService redisService;
-    private final RegisterRepo repo;
+    private final UserRepository userRepository;
     private final JwtUtil jwtUtil;
     private final OtpService otpService;
     private final EmailService emailService;
+    private final AuthService authService;
 
     public AuthController(BCryptPasswordEncoder encoder,
                           RedisService redisService,
-                          RegisterRepo repo,
+                          UserRepository userRepository,
                           JwtUtil jwtUtil,
                           OtpService otpService,
-                          EmailService emailService) {
+                          EmailService emailService,
+                          AuthService authService) {
         this.encoder = encoder;
         this.redisService = redisService;
-        this.repo = repo;
+        this.userRepository = userRepository;
         this.jwtUtil = jwtUtil;
         this.otpService = otpService;
         this.emailService = emailService;
+        this.authService = authService;
     }
 
     @GetMapping("/stats")
@@ -53,124 +49,119 @@ public class AuthController {
         return "Admin Access Granted";
     }
 
-    @PostMapping("/logout")
-    public ResponseEntity<String> logout(HttpServletRequest request) {
-        String token = extractBearerToken(request);
-        if (token == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Token Missing");
+    @PostMapping("/register")
+    public ResponseEntity<String> register(@Valid @RequestBody User user) {
+        try {
+            String msg = authService.registerUser(user);
+            return ResponseEntity.ok(msg);
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(ex.getMessage());
         }
-        redisService.blacklistToken(token);
-        return ResponseEntity.ok("Logged out successfully");
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<?> login(@RequestBody User user) {
+        try {
+            AuthResponse response = authService.loginUser(user);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
+        }
     }
 
     @PostMapping("/verifyotp")
-    public ResponseEntity<String> verifyotp(@Valid @RequestBody OTPVerifyRequest request) {
-        String email = request.getEmail().trim().toLowerCase();
-        String savedOtp = redisService.getOTP(email);
-
-        if (savedOtp == null) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("OTP Expired");
+    public ResponseEntity<?> verifyotp(@RequestBody OTPVerifyRequest request) {
+        try {
+            AuthResponse response = authService.verifyOtp(request);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
         }
-        if (!savedOtp.equals(request.getOtp().trim())) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Invalid OTP");
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refresh(@RequestBody Map<String, String> body) {
+        String token = body.get("refreshToken");
+        if (token == null || token.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Refresh Token is required");
         }
-
-        Object cachedUser = redisService.getUser(email);
-        if (!(cachedUser instanceof User user)) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("User Data Expired");
+        try {
+            AuthResponse response = authService.refreshAccessToken(token);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
         }
+    }
 
-        User savedUser = repo.save(user);
-        redisService.deleteUser(email);
-        redisService.deleteOtp(email);
-
-        String role = savedUser.getRole() != null ? savedUser.getRole().name() : "USER";
-        return ResponseEntity.ok(jwtUtil.generateToken(savedUser.getEmail(), role, savedUser.getId()));
+    @PostMapping("/logout")
+    public ResponseEntity<String> logout(HttpServletRequest request) {
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String token = authHeader.substring(7);
+            redisService.blacklistToken(token);
+        }
+        return ResponseEntity.ok("LogOut Successful");
     }
 
     @PostMapping("/forgetpass")
-    public ResponseEntity<String> forgetpass(@RequestBody Map<String, String> body) {
-        String rawEmail = body != null ? body.get("email") : null;
-        if (rawEmail == null || rawEmail.isBlank()) {
-            return ResponseEntity.badRequest().body("Email is required");
+    public ResponseEntity<String> forgetpass(@RequestBody User user) {
+        User dbuser = userRepository.findByEmail(user.getEmail()).orElse(null);
+        if (dbuser == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Email does not exist");
         }
-
-        String email = rawEmail.trim().toLowerCase();
-        Optional<User> dbUser = repo.findByEmail(email);
-        if (dbUser.isPresent()) {
-            String otp = otpService.otpService();
-            redisService.saveOtp(email, otp);
-            emailService.sendOtp(email, otp);
-            log.info("Password reset OTP sent for email={}", email);
-        }
-        // Generic response prevents account enumeration
-        return ResponseEntity.ok("If the email exists, a reset OTP has been sent.");
+        String otp = otpService.otpService();
+        redisService.saveOtp(user.getEmail(), otp);
+        emailService.sendOtp(user.getEmail(), otp);
+        return ResponseEntity.ok("Reset OTP sent successfully");
     }
 
     @PostMapping("/resetpass")
-    public ResponseEntity<String> resetpass(@Valid @RequestBody ResetPasswordRequest request) {
-        String email = request.getEmail().trim().toLowerCase();
-        String savedOtp = redisService.getOTP(email);
-        if (savedOtp == null) {
+    public ResponseEntity<String> resetpass(@RequestBody ResetPasswordRequest request) {
+        String saveOTP = redisService.getOTP(request.getEmail());
+        if (saveOTP == null) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("OTP Expired");
         }
-        if (!savedOtp.equals(request.getOtp().trim())) {
+        if (!saveOTP.equals(request.getOtp())) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Invalid OTP");
         }
-
-        Optional<User> userOpt = repo.findByEmail(email);
-        if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("User Not Found");
+        User user = userRepository.findByEmail(request.getEmail()).orElse(null);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("User not found");
         }
-
-        User user = userOpt.get();
         user.setPassword(encoder.encode(request.getNewPassword()));
-        repo.save(user);
-        redisService.deleteOtp(email);
+        userRepository.save(user);
         return ResponseEntity.ok("Password Reset Successfully");
     }
 
     @GetMapping("/me")
     public ResponseEntity<?> me(HttpServletRequest request) {
-        String token = extractBearerToken(request);
-        if (token == null) {
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Token Missing");
         }
-
-        try {
-            String email = jwtUtil.extractUsername(token);
-            Optional<User> userOpt = repo.findByEmail(email);
-            if (userOpt.isEmpty()) {
-                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("User Not Found");
-            }
-
-            User user = userOpt.get();
-            Map<String, Object> profile = new LinkedHashMap<>();
-            profile.put("id", user.getId());
-            profile.put("name", user.getName());
-            profile.put("email", user.getEmail());
-            profile.put("role", user.getRole());
-            return ResponseEntity.ok(profile);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid or Expired Token");
+        String token = authHeader.substring(7);
+        String email = jwtUtil.extractUsername(token);
+        User user = userRepository.findByEmail(email).orElse(null);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("User Not Found");
         }
+        user.setPassword(null);
+        return ResponseEntity.ok(user);
     }
 
     @GetMapping("/validate")
     public ResponseEntity<?> validateToken(HttpServletRequest request) {
-        String token = extractBearerToken(request);
-        if (token == null) {
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Token Missing");
         }
-
+        String token = authHeader.substring(7);
         try {
             String email = jwtUtil.extractUsername(token);
-            Optional<User> userOpt = repo.findByEmail(email);
-            if (userOpt.isEmpty()) {
+            User user = userRepository.findByEmail(email).orElse(null);
+            if (user == null) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("User Not Found");
             }
-
-            User user = userOpt.get();
             return ResponseEntity.ok(Map.of(
                     "valid", true,
                     "email", user.getEmail(),
@@ -179,14 +170,5 @@ public class AuthController {
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("valid", false));
         }
-    }
-
-    private String extractBearerToken(HttpServletRequest request) {
-        String authHeader = request.getHeader("Authorization");
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return null;
-        }
-        String token = authHeader.substring(7).trim();
-        return token.isEmpty() ? null : token;
     }
 }

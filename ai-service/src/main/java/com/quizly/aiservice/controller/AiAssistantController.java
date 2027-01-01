@@ -6,6 +6,7 @@ import com.quizly.aiservice.dto.LearningPathRequest;
 import com.quizly.aiservice.service.AiExplanationService;
 import com.quizly.aiservice.service.AiLearningAssistantService;
 import com.quizly.aiservice.service.AnalyticsService;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -33,7 +34,12 @@ public class AiAssistantController {
     }
 
     @PostMapping("/explain")
-    public ResponseEntity<?> explainAnswer(@RequestBody ExplanationRequest request) {
+    public ResponseEntity<?> explainAnswer(
+            @Valid @RequestBody ExplanationRequest request,
+            @RequestHeader(value = "X-User-Id", required = false) String xUserId) {
+        if (xUserId == null || xUserId.isEmpty()) {
+            throw new SecurityException("Unauthorized: Missing user identification header");
+        }
         try {
             String explanation = explanationService.explainAnswer(request);
             return ResponseEntity.ok(Map.of("explanation", explanation));
@@ -80,9 +86,21 @@ public class AiAssistantController {
     }
 
     @GetMapping("/analytics/recommendations/{userId}")
-    public ResponseEntity<?> getRecommendations(@PathVariable Long userId) {
+    public ResponseEntity<?> getRecommendations(
+            @PathVariable Long userId,
+            @RequestHeader(value = "X-User-Id", required = false) String xUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String xUserRole) {
+        if (xUserId == null || xUserId.isEmpty()) {
+            throw new SecurityException("Unauthorized: Missing user identification header");
+        }
+        Long headerUserId = Long.valueOf(xUserId);
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(xUserRole);
+        if (!headerUserId.equals(userId) && !isAdmin) {
+            throw new SecurityException("Unauthorized: Access denied to user recommendations (BOLA)");
+        }
         try {
-            return ResponseEntity.ok(analyticsService.getWeakTopicsAndRecommendations(userId));
+            return ResponseEntity.ok(
+                    analyticsService.getWeakTopicsAndRecommendations(userId, xUserId, xUserRole));
         } catch (Exception e) {
             log.error("Failed to compute recommendations for userId={}", userId, e);
             return ResponseEntity.status(500).body("Failed to compute recommendations");
