@@ -1,58 +1,47 @@
 package com.auth_service.auth_service.service;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.stereotype.Service;
+
 import com.auth_service.auth_service.entity.User;
 import com.auth_service.auth_service.jwt.JwtUtil;
 import com.auth_service.auth_service.repository.RegisterRepo;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 
 @Service
-public class LoginService
-{
-    @Autowired
-    private BCryptPasswordEncoder encoder;
+public class LoginService {
 
-    @Autowired
-    private JwtUtil jwtUtil;
+    private final BCryptPasswordEncoder encoder;
+    private final JwtUtil jwtUtil;
+    private final RegisterRepo repo;
 
-    @Autowired
-    private RegisterRepo repo;
+    public LoginService(BCryptPasswordEncoder encoder,
+                        JwtUtil jwtUtil,
+                        RegisterRepo repo) {
+        this.encoder = encoder;
+        this.jwtUtil = jwtUtil;
+        this.repo = repo;
+    }
 
-    @Autowired
-    private RedisService redisService;
-
-    @Autowired
-    private OtpService otpService;
-
-    @Autowired
-    private EmailService emailService;
-
-    public String loginuser(User user)
-    {
-        Optional<User> dbuser =
-                repo.findByEmail(user.getEmail());
-
-        if(user.getPassword()==null){
-            return "password required";
+    public String loginuser(User user) {
+        if (user == null || user.getEmail() == null || user.getEmail().isBlank()) {
+            return "Email required";
         }
-        if(dbuser.isEmpty())
-        {
-            return "User not found";
+        if (user.getPassword() == null || user.getPassword().isBlank()) {
+            return "Password required";
         }
 
-        boolean isMatch = encoder.matches(
-                user.getPassword(),
-                dbuser.get().getPassword()
-        );
-
-        if(isMatch)
-        {
-            // Successful password match: return JWT token for the client
-            return jwtUtil.generateToken(dbuser.get().getEmail(), dbuser.get().getRole().name(), dbuser.get().getId());
+        Optional<User> dbUserOpt = repo.findByEmail(user.getEmail().trim().toLowerCase());
+        if (dbUserOpt.isEmpty()) {
+            return "Invalid Credentials";
         }
 
-        return  "Invalid Credentials";
+        User dbUser = dbUserOpt.get();
+        if (encoder.matches(user.getPassword(), dbUser.getPassword())) {
+            String role = dbUser.getRole() != null ? dbUser.getRole().name() : "USER";
+            return jwtUtil.generateToken(dbUser.getEmail(), role, dbUser.getId());
+        }
+
+        return "Invalid Credentials";
     }
 }

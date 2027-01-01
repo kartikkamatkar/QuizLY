@@ -7,10 +7,17 @@ import AdminPanel from '../component/AdminPanel';
 
 const Dashboard = () => {
   const navigate = useNavigate();
-  const [user, setUser] = useState(null);
+  const [user] = useState(() => {
+    try {
+      const userData = localStorage.getItem('user');
+      return userData ? JSON.parse(userData) : null;
+    } catch {
+      return null;
+    }
+  });
   const [attempts, setAttempts] = useState([]);
   const [quizzes, setQuizzes] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(user?.id));
   const [isAdminView, setIsAdminView] = useState(false);
 
   // Gamification States
@@ -30,42 +37,36 @@ const Dashboard = () => {
   const categories = ['JAVA', 'SPRING', 'REACT', 'DSA', 'DBMS', 'OS', 'CN', 'APTITUDE'];
 
   useEffect(() => {
-    // Load user profile
-    const userData = localStorage.getItem('user');
-    if (userData) {
-      const parsedUser = JSON.parse(userData);
-      setUser(parsedUser);
-      fetchDashboardData(parsedUser.id);
-    } else {
-      setLoading(false);
-    }
-  }, []);
-
-  const fetchDashboardData = async (userId) => {
-    try {
-      // 1. Fetch user attempts
-      const attemptsResponse = await api.get(`/api/attempts/dashboard/user/${userId}`);
-      setAttempts(attemptsResponse.data);
-
-      // 2. Fetch all quizzes to perform a client-side join (quizId -> title)
-      const quizzesResponse = await api.get('/api/quizzes');
-      setQuizzes(quizzesResponse.data);
-
-      // 3. Fetch User Gamification profile
+    if (!user?.id) return;
+    let cancelled = false;
+    const loadDashboard = async (userId) => {
       try {
-        const gamificationResponse = await api.get(`/auth/gamification/user/${userId}`);
-        setGamification(gamificationResponse.data.stats);
-        setBadges(gamificationResponse.data.badges);
-      } catch (gameErr) {
-        console.error('Gamification statistics unavailable:', gameErr);
+        const attemptsResponse = await api.get(`/api/attempts/dashboard/user/${userId}`);
+        const quizzesResponse = await api.get('/api/quizzes');
+        if (!cancelled) {
+          setAttempts(attemptsResponse.data);
+          setQuizzes(quizzesResponse.data);
+        }
+        try {
+          const gamificationResponse = await api.get(`/auth/gamification/user/${userId}`);
+          if (!cancelled) {
+            setGamification(gamificationResponse.data.stats);
+            setBadges(gamificationResponse.data.badges);
+          }
+        } catch (gameErr) {
+          console.error('Gamification statistics unavailable:', gameErr);
+        }
+      } catch (error) {
+        console.error('Error fetching dashboard statistics:', error);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching dashboard statistics:', error);
-      setLoading(false);
-    }
-  };
+    };
+    loadDashboard(user.id);
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const getQuizTitle = (quizId) => {
     const quiz = quizzes.find((q) => q.id === quizId);
@@ -113,7 +114,10 @@ const Dashboard = () => {
   const totalPoints = attempts.reduce((acc, curr) => acc + (curr.score || 0), 0);
   const avgPercentage = totalAttempts > 0
       ? Math.round(
-          (attempts.reduce((acc, curr) => acc + (curr.score / curr.totalQuestions), 0) / totalAttempts) * 100
+          (attempts.reduce(
+            (acc, curr) => acc + (curr.totalQuestions > 0 ? curr.score / curr.totalQuestions : 0),
+            0
+          ) / totalAttempts) * 100
       )
       : 0;
 

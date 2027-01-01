@@ -1,12 +1,12 @@
-package com.quizly.quizservice.config;
+package com.quizly.aiservice.config;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -27,125 +27,93 @@ public class FallbackAiConfig {
     @Primary
     @ConditionalOnProperty(name = "ai.mock.chat", havingValue = "true", matchIfMissing = true)
     public ChatModel chatModel() {
-        log.warn("Initializing Mock ChatModel Proxy to bypass external OpenAI connections.");
-        return (ChatModel) Proxy.newProxyInstance(
-                ChatModel.class.getClassLoader(),
-                new Class<?>[] { ChatModel.class },
-                (proxy, method, args) -> {
-                    if ("call".equals(method.getName())) {
-                        String promptText = "";
-                        if (args.length > 0 && args[0] != null) {
-                            promptText = args[0].toString();
-                        }
-                        String mockResult = generateMockResponse(promptText);
-                        return createMockChatResponse(mockResult);
-                    }
-                    return null;
-                }
-        );
+        log.warn("Initializing Mock ChatModel (ai.mock.chat=true). Set AI_MOCK_CHAT=false and OPENAI_API_KEY for live LLM.");
+        return new ChatModel() {
+            @Override
+            public ChatResponse call(Prompt prompt) {
+                String promptText = prompt != null ? prompt.getContents() : "";
+                String mockText = generateMockResponse(promptText);
+                return new ChatResponse(List.of(new Generation(new AssistantMessage(mockText))));
+            }
+        };
     }
 
     @Bean
     @Primary
     @ConditionalOnProperty(name = "ai.mock.vectorstore", havingValue = "true", matchIfMissing = true)
     public VectorStore vectorStore() {
-        log.warn("Initializing Mock VectorStore Proxy to bypass external Qdrant database connections.");
+        log.warn("Initializing Mock VectorStore (ai.mock.vectorstore=true). Set AI_MOCK_VECTORSTORE=false for Qdrant.");
         return (VectorStore) Proxy.newProxyInstance(
                 VectorStore.class.getClassLoader(),
-                new Class<?>[] { VectorStore.class },
-                (proxy, method, args) -> {
-                    if ("similaritySearch".equals(method.getName())) {
-                        return List.of(new Document("Mock PDF Section context from RAG indexing.", Map.of("source", "pdf")));
-                    }
-                    return null;
-                }
-        );
-    }
-
-    private static Object createMockChatResponse(String text) {
-        return Proxy.newProxyInstance(
-                ChatResponse.class.getClassLoader(),
-                new Class<?>[] { ChatResponse.class },
-                (proxy, method, args) -> {
-                    if ("getResult".equals(method.getName())) {
-                        return createMockGeneration(text);
-                    }
-                    if ("getResults".equals(method.getName())) {
-                        return List.of(createMockGeneration(text));
-                    }
-                    if ("getMetadata".equals(method.getName())) {
-                        // Safe dynamic proxy implementation of ChatResponseMetadata instead of calling .empty()
-                        return Proxy.newProxyInstance(
-                                ChatResponseMetadata.class.getClassLoader(),
-                                new Class<?>[] { ChatResponseMetadata.class },
-                                (metaProxy, metaMethod, metaArgs) -> null
-                        );
-                    }
-                    return null;
-                }
-        );
-    }
-
-    private static Object createMockGeneration(String text) {
-        return Proxy.newProxyInstance(
-                Generation.class.getClassLoader(),
-                new Class<?>[] { Generation.class.getInterfaces().length > 0 ? Generation.class.getInterfaces()[0] : Object.class },
-                (proxy, method, args) -> {
-                    if ("getOutput".equals(method.getName())) {
-                        return new AssistantMessage(text);
-                    }
-                    return null;
+                new Class<?>[]{VectorStore.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "similaritySearch" -> List.of(
+                            new Document("Mock PDF context from local RAG fallback.", Map.of("source", "mock")));
+                    case "getName" -> "MockVectorStore";
+                    case "equals" -> proxy == (args != null && args.length > 0 ? args[0] : null);
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "MockVectorStore";
+                    default -> null;
                 }
         );
     }
 
     private static String generateMockResponse(String prompt) {
-        if (prompt.contains("JSON") || prompt.contains("array") || prompt.contains("question")) {
+        String lower = prompt != null ? prompt.toLowerCase() : "";
+
+        // Check specific intents BEFORE generic "question" keyword
+        if (lower.contains("output only one word") || lower.contains("evaluate its difficulty")) {
+            return "MEDIUM";
+        }
+        if (lower.contains("explain why the correct answer") || lower.contains("educational explanation")) {
+            return "AI Explanation (Mock): The correct answer aligns with standard software engineering and microservices design principles.";
+        }
+        if (lower.contains("learning path") || lower.contains("4-week") || lower.contains("curriculum")) {
             return """
-            [
-              {
-                "question": "What is Spring Cloud Config Server used for?",
-                "optionA": "Service Discovery",
-                "optionB": "Centralized configuration management",
-                "optionC": "Load balancing",
-                "optionD": "Distributed tracing",
-                "correctAnswer": "Centralized configuration management",
-                "topic": "Spring Cloud Config"
-              },
-              {
-                "question": "Which annotation enables service registration in Eureka?",
-                "optionA": "@EnableEurekaServer",
-                "optionB": "@EnableDiscoveryClient",
-                "optionC": "@EnableConfigServer",
-                "optionD": "@EnableCircuitBreaker",
-                "correctAnswer": "@EnableDiscoveryClient",
-                "topic": "Eureka Discovery"
-              },
-              {
-                "question": "What is the primary role of API Gateway in microservices?",
-                "optionA": "Query execution caching",
-                "optionB": "Single entry point for request routing and validation",
-                "optionC": "Docker container orchestration",
-                "optionD": "Topic queuing in message brokers",
-                "correctAnswer": "Single entry point for request routing and validation",
-                "topic": "API Gateway"
-              }
-            ]
-            """;
+                    ## AI Learning Path (Mock)
+                    - **Week 1**: Core foundations, terminology, and hands-on setup
+                    - **Week 2**: Architecture patterns, data flow, and API design
+                    - **Week 3**: Testing, resilience, caching, and performance tuning
+                    - **Week 4**: Deployment, observability, and capstone mini-project
+                    """;
+        }
+        if (lower.contains("weak") || lower.contains("recommendation") || lower.contains("below 65%")) {
+            return "AI Coach Recommendation (Mock):\n1. Review the core concepts behind your lower-scoring topics.\n2. Build a small practice project focusing on those patterns.\n3. Retake a quiz after revising to measure improvement.";
+        }
+        if (lower.contains("json array") || lower.contains("exact keys")) {
+            return """
+                    [
+                      {
+                        "question": "What is Spring Cloud Config Server used for?",
+                        "optionA": "Service Discovery",
+                        "optionB": "Centralized configuration management",
+                        "optionC": "Load balancing",
+                        "optionD": "Distributed tracing",
+                        "correctAnswer": "Centralized configuration management",
+                        "topic": "Spring Cloud Config"
+                      },
+                      {
+                        "question": "Which annotation enables service registration in Eureka?",
+                        "optionA": "@EnableEurekaServer",
+                        "optionB": "@EnableDiscoveryClient",
+                        "optionC": "@EnableConfigServer",
+                        "optionD": "@EnableCircuitBreaker",
+                        "correctAnswer": "@EnableDiscoveryClient",
+                        "topic": "Eureka Discovery"
+                      },
+                      {
+                        "question": "What is the primary role of an API Gateway in microservices?",
+                        "optionA": "Query execution caching",
+                        "optionB": "Single entry point for request routing and validation",
+                        "optionC": "Docker container orchestration",
+                        "optionD": "Topic queuing in message brokers",
+                        "correctAnswer": "Single entry point for request routing and validation",
+                        "topic": "API Gateway"
+                      }
+                    ]
+                    """;
         }
 
-        if (prompt.contains("Explain") || prompt.contains("explain") || prompt.contains("explanation")) {
-            return "AI Explanation (Mock): The correct answer is selected based on standard Spring Boot microservices patterns. Spring Cloud Config handles centralized Git settings, Eureka provides registry service locations, and API Gateway acts as the reverse proxy for authorization headers.";
-        }
-
-        if (prompt.contains("student") || prompt.contains("weak") || prompt.contains("recommendation")) {
-            return "AI Coach Recommendation (Mock):\n1. Review your Spring Cloud Gateway filter chains since score metrics on router paths are low.\n2. Practice writing unit tests for Resilience4j fallback methods.\n3. Experiment with Redis Sorted Sets (ZSets) locally to see how leaderboards load.";
-        }
-
-        if (prompt.contains("learning-path") || prompt.contains("timeline") || prompt.contains("roadmap")) {
-            return "AI Learning Path Timeline (Mock):\n- Week 1: Spring Boot Core & Dependency Injection\n- Week 2: Eureka registry & Config Client properties\n- Week 3: API Gateway custom filter mapping & JWT decryption\n- Week 4: Apache Kafka topics, partitions, and DLQ handlers";
-        }
-
-        return "AI Response (Mock): This is a local mock response since the active OpenAI connection is disabled. Register a real API key to connect to the cloud model.";
+        return "AI Response (Mock): Live LLM mode is disabled. Set AI_MOCK_CHAT=false and provide OPENAI_API_KEY to enable live responses.";
     }
 }

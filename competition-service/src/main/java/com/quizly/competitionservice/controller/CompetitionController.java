@@ -4,84 +4,94 @@ import com.quizly.competitionservice.entity.Competition;
 import com.quizly.competitionservice.entity.Participant;
 import com.quizly.competitionservice.repository.CompetitionRepository;
 import com.quizly.competitionservice.repository.ParticipantRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.SecureRandom;
 import java.util.*;
 
 @RestController
 @RequestMapping("/api/competitions")
 public class CompetitionController {
 
+    private static final Logger log = LoggerFactory.getLogger(CompetitionController.class);
+    private static final String ROOM_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private final CompetitionRepository competitionRepository;
     private final ParticipantRepository participantRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
-    public CompetitionController(CompetitionRepository competitionRepository, ParticipantRepository participantRepository) {
+    public CompetitionController(CompetitionRepository competitionRepository,
+                                 ParticipantRepository participantRepository,
+                                 SimpMessagingTemplate messagingTemplate) {
         this.competitionRepository = competitionRepository;
         this.participantRepository = participantRepository;
+        this.messagingTemplate = messagingTemplate;
     }
 
-    // Generate random 6-character room code
     private String generateRoomCode() {
-        String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-        StringBuilder sb = new StringBuilder();
-        Random rnd = new Random();
-        while (sb.length() < 6) {
-            int index = (int) (rnd.nextFloat() * chars.length());
-            sb.append(chars.charAt(index));
+        StringBuilder sb = new StringBuilder(6);
+        for (int i = 0; i < 6; i++) {
+            sb.append(ROOM_CHARS.charAt(RANDOM.nextInt(ROOM_CHARS.length())));
         }
         return sb.toString();
     }
 
-    // 1. Create a competition lobby
     @PostMapping
+    @Transactional
     public ResponseEntity<?> createCompetition(@RequestBody Map<String, Object> request) {
+        if (request == null) {
+            return ResponseEntity.badRequest().body("Request body is required");
+        }
+        String title = asString(request.get("title"));
+        String category = asString(request.get("category"));
+        Integer questionCount = toInteger(request.get("questionCount"));
+        Integer timeLimit = toInteger(request.get("timeLimit"));
+        Long hostUserId = toLong(request.get("hostUserId"));
+        String hostUserName = asString(request.get("hostUserName"));
+
+        if (isBlank(title) || isBlank(category) || hostUserId == null) {
+            return ResponseEntity.badRequest().body("Missing required lobby details (title, category, hostUserId)");
+        }
+
         try {
-            String title = (String) request.get("title");
-            String category = (String) request.get("category");
-            Integer questionCount = (Integer) request.get("questionCount");
-            Integer timeLimit = (Integer) request.get("timeLimit");
-            Long hostUserId = ((Number) request.get("hostUserId")).longValue();
-            String hostUserName = (String) request.get("hostUserName");
-
-            if (title == null || category == null || hostUserId == null) {
-                return ResponseEntity.badRequest().body("Missing required lobby details");
-            }
-
             String code;
-            // Ensure unique code
             do {
                 code = generateRoomCode();
             } while (competitionRepository.findByRoomCode(code).isPresent());
 
             Competition comp = new Competition();
             comp.setRoomCode(code);
-            comp.setTitle(title);
-            comp.setCategory(category);
-            comp.setQuestionCount(questionCount != null ? questionCount : 10);
-            comp.setTimeLimit(timeLimit != null ? timeLimit : 15);
+            comp.setTitle(title.trim());
+            comp.setCategory(category.trim());
+            comp.setQuestionCount(questionCount != null ? Math.max(1, Math.min(questionCount, 50)) : 10);
+            comp.setTimeLimit(timeLimit != null ? Math.max(1, Math.min(timeLimit, 120)) : 15);
             comp.setHostUserId(hostUserId);
             comp.setStatus("LOBBY");
 
             Competition savedComp = competitionRepository.save(comp);
 
-            // Host automatically joins the lobby
             Participant host = new Participant();
             host.setRoomCode(code);
             host.setUserId(hostUserId);
-            host.setUserName(hostUserName != null ? hostUserName : "Host");
+            host.setUserName(!isBlank(hostUserName) ? hostUserName.trim() : "Host");
             host.setScore(0);
             host.setSubmitted(false);
             participantRepository.save(host);
 
             return ResponseEntity.status(HttpStatus.CREATED).body(savedComp);
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error creating competition: " + e.getMessage());
+            log.error("Error creating competition", e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error creating competition");
         }
     }
 
-    // 2. Fetch lobby/room details and participant list
     @GetMapping("/{roomCode}")
     public ResponseEntity<?> getCompetitionDetails(@PathVariable String roomCode) {
         String code = roomCode.toUpperCase();
@@ -90,22 +100,16 @@ public class CompetitionController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Competition room not found");
         }
 
-        Competition comp = compOpt.get();
-        List<Participant> participants = participantRepository.findByRoomCode(code);
-
         Map<String, Object> response = new HashMap<>();
-        response.put("competition", comp);
-        response.put("participants", participants);
-
+        response.put("competition", compOpt.get());
+        response.put("participants", participantRepository.findByRoomCode(code));
         return ResponseEntity.ok(response);
     }
 
-    // 3. Join a lobby
     @PostMapping("/{roomCode}/join")
-    public ResponseEntity<?> joinCompetition(
-            @PathVariable String roomCode, 
-            @RequestBody Map<String, Object> request) {
-        
+    @Transactional
+    public ResponseEntity<?> joinCompetition(@PathVariable String roomCode,
+                                             @RequestBody Map<String, Object> request) {
         String code = roomCode.toUpperCase();
         Optional<Competition> compOpt = competitionRepository.findByRoomCode(code);
         if (compOpt.isEmpty()) {
@@ -117,40 +121,40 @@ public class CompetitionController {
             return ResponseEntity.badRequest().body("Competition has already started or completed");
         }
 
+        Long userId = request != null ? toLong(request.get("userId")) : null;
+        String userName = request != null ? asString(request.get("userName")) : null;
+        if (userId == null || isBlank(userName)) {
+            return ResponseEntity.badRequest().body("User ID and Name are required");
+        }
+
         try {
-            Long userId = ((Number) request.get("userId")).longValue();
-            String userName = (String) request.get("userName");
-
-            if (userId == null || userName == null) {
-                return ResponseEntity.badRequest().body("User ID and Name are required");
+            if (participantRepository.findByRoomCodeAndUserId(code, userId).isEmpty()) {
+                Participant p = new Participant();
+                p.setRoomCode(code);
+                p.setUserId(userId);
+                p.setUserName(userName.trim());
+                p.setScore(0);
+                p.setSubmitted(false);
+                participantRepository.save(p);
             }
 
-            Optional<Participant> partOpt = participantRepository.findByRoomCodeAndUserId(code, userId);
-            if (partOpt.isPresent()) {
-                // Already in room, return success
-                return ResponseEntity.ok(participantRepository.findByRoomCode(code));
-            }
-
-            Participant p = new Participant();
-            p.setRoomCode(code);
-            p.setUserId(userId);
-            p.setUserName(userName);
-            p.setScore(0);
-            p.setSubmitted(false);
-            participantRepository.save(p);
-
-            return ResponseEntity.ok(participantRepository.findByRoomCode(code));
+            List<Participant> participants = participantRepository.findByRoomCode(code);
+            messagingTemplate.convertAndSend("/topic/room/" + code, Map.of(
+                    "type", "USER_JOINED",
+                    "userName", userName.trim(),
+                    "participants", participants
+            ));
+            return ResponseEntity.ok(participants);
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error joining room: " + e.getMessage());
+            log.error("Error joining room {}", code, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error joining room");
         }
     }
 
-    // 4. Start competition
     @PostMapping("/{roomCode}/start")
-    public ResponseEntity<?> startCompetition(
-            @PathVariable String roomCode, 
-            @RequestParam Long userId) {
-        
+    @Transactional
+    public ResponseEntity<?> startCompetition(@PathVariable String roomCode,
+                                              @RequestParam Long userId) {
         String code = roomCode.toUpperCase();
         Optional<Competition> compOpt = competitionRepository.findByRoomCode(code);
         if (compOpt.isEmpty()) {
@@ -161,7 +165,6 @@ public class CompetitionController {
         if (!comp.getHostUserId().equals(userId)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Only the host can start the competition");
         }
-
         if (!"LOBBY".equals(comp.getStatus())) {
             return ResponseEntity.badRequest().body("Competition cannot be started in state: " + comp.getStatus());
         }
@@ -169,15 +172,17 @@ public class CompetitionController {
         comp.setStatus("ACTIVE");
         Competition updatedComp = competitionRepository.save(comp);
 
+        messagingTemplate.convertAndSend("/topic/room/" + code, Map.of(
+                "type", "COMPETITION_STARTED",
+                "status", "ACTIVE"
+        ));
         return ResponseEntity.ok(updatedComp);
     }
 
-    // 5. Submit user score points
     @PostMapping("/{roomCode}/submit")
-    public ResponseEntity<?> submitScore(
-            @PathVariable String roomCode, 
-            @RequestBody Map<String, Object> request) {
-        
+    @Transactional
+    public ResponseEntity<?> submitScore(@PathVariable String roomCode,
+                                         @RequestBody Map<String, Object> request) {
         String code = roomCode.toUpperCase();
         Optional<Competition> compOpt = competitionRepository.findByRoomCode(code);
         if (compOpt.isEmpty()) {
@@ -185,35 +190,72 @@ public class CompetitionController {
         }
 
         Competition comp = compOpt.get();
+        if (!"ACTIVE".equals(comp.getStatus())) {
+            return ResponseEntity.badRequest().body("Scores can only be submitted while competition is ACTIVE");
+        }
+
+        Long userId = request != null ? toLong(request.get("userId")) : null;
+        Integer score = request != null ? toInteger(request.get("score")) : null;
+        if (userId == null || score == null || score < 0) {
+            return ResponseEntity.badRequest().body("Valid User ID and non-negative Score are required");
+        }
+
         try {
-            Long userId = ((Number) request.get("userId")).longValue();
-            Integer score = (Integer) request.get("score");
-
-            if (userId == null || score == null) {
-                return ResponseEntity.badRequest().body("User ID and Score are required");
-            }
-
             Optional<Participant> partOpt = participantRepository.findByRoomCodeAndUserId(code, userId);
             if (partOpt.isEmpty()) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Participant not registered in this room");
             }
 
             Participant p = partOpt.get();
+            if (Boolean.TRUE.equals(p.getSubmitted())) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body("Score already submitted");
+            }
+
             p.setScore(score);
             p.setSubmitted(true);
             participantRepository.save(p);
 
-            // Check if all participants have submitted
             List<Participant> participants = participantRepository.findByRoomCode(code);
-            boolean allSubmitted = participants.stream().allMatch(Participant::getSubmitted);
-            if (allSubmitted && "ACTIVE".equals(comp.getStatus())) {
+            boolean allSubmitted = !participants.isEmpty()
+                    && participants.stream().allMatch(part -> Boolean.TRUE.equals(part.getSubmitted()));
+            if (allSubmitted) {
                 comp.setStatus("COMPLETED");
                 competitionRepository.save(comp);
             }
 
+            messagingTemplate.convertAndSend("/topic/room/" + code, Map.of(
+                    "type", "LEADERBOARD_UPDATE",
+                    "status", comp.getStatus(),
+                    "participants", participants
+            ));
             return ResponseEntity.ok(participants);
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error submitting score: " + e.getMessage());
+            log.error("Error submitting score in room {}", code, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error submitting score");
         }
+    }
+
+    private Long toLong(Object value) {
+        if (value instanceof Number n) return n.longValue();
+        if (value instanceof String s) {
+            try { return Long.parseLong(s.trim()); } catch (NumberFormatException ignored) { return null; }
+        }
+        return null;
+    }
+
+    private Integer toInteger(Object value) {
+        if (value instanceof Number n) return n.intValue();
+        if (value instanceof String s) {
+            try { return Integer.parseInt(s.trim()); } catch (NumberFormatException ignored) { return null; }
+        }
+        return null;
+    }
+
+    private String asString(Object value) {
+        return value instanceof String s ? s : null;
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

@@ -12,29 +12,40 @@ export default defineConfig({
     port: 5173,
     open: true, // Automatically opens browser when server starts
     proxy: {
-      // Proxy API requests to backend during development
+      // Proxy API requests to Spring Cloud API Gateway during development
       '/api': {
-        target: 'http://localhost:8080', // Your backend server
+        target: 'http://localhost:6063',
         changeOrigin: true,
         secure: false,
       },
       '/auth': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:6063',
         changeOrigin: true,
         secure: false,
-      }
+      },
+      '/ws': {
+        target: 'http://localhost:6063',
+        changeOrigin: true,
+        ws: true,
+      },
     }
   },
   build: {
     outDir: 'dist',
-    sourcemap: false, // Set to true for debugging in production
+    sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          // Split vendor chunks for better caching
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          ui: ['framer-motion', 'react-icons'],
-          http: ['axios'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('react-router-dom') || id.includes('/react-dom/') || id.includes('/react/')) {
+            return 'vendor';
+          }
+          if (id.includes('framer-motion') || id.includes('react-icons')) {
+            return 'ui';
+          }
+          if (id.includes('axios')) {
+            return 'http';
+          }
         },
       },
     },

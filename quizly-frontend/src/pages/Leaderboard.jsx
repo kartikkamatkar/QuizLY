@@ -1,35 +1,38 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiAward, FiTrendingUp, FiStar, FiUser, FiBarChart2 } from 'react-icons/fi';
+import { FiAward, FiTrendingUp, FiUser } from 'react-icons/fi';
 import api from '../api/axios';
 
 const Leaderboard = () => {
   const [leaderboard, setLeaderboard] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser] = useState(() => {
+    try {
+      const userData = localStorage.getItem('user');
+      return userData ? JSON.parse(userData) : null;
+    } catch (e) {
+      console.error('Error parsing current user data', e);
+      return null;
+    }
+  });
 
   useEffect(() => {
-    const userData = localStorage.getItem('user');
-    if (userData) {
+    let cancelled = false;
+    const loadLeaderboard = async () => {
       try {
-        setCurrentUser(JSON.parse(userData));
-      } catch (e) {
-        console.error('Error parsing current user data', e);
+        const response = await api.get('/api/attempts/leaderboard');
+        if (!cancelled) setLeaderboard(response.data);
+      } catch (error) {
+        console.error('Error fetching leaderboard data:', error);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    }
-    fetchLeaderboard();
+    };
+    loadLeaderboard();
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  const fetchLeaderboard = async () => {
-    try {
-      const response = await api.get('/api/attempts/leaderboard');
-      setLeaderboard(response.data);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching leaderboard data:', error);
-      setLoading(false);
-    }
-  };
 
   const getCompetitorName = (userId) => {
     if (currentUser && currentUser.id === userId) {
@@ -205,7 +208,9 @@ const Leaderboard = () => {
                                           ? 'bg-white text-black'
                                           : 'bg-mono-gray-800 text-mono-gray-300'
                                   }`}>
-                                    {isSelf ? 'U' : getCompetitorName(entry.userId).charAt(0)}
+                                    {isSelf
+                                      ? (currentUser?.name?.charAt(0) || 'Y')
+                                      : getCompetitorName(entry.userId).charAt(0)}
                                   </div>
                                   <span className={`text-sm ${isSelf ? 'text-white font-semibold' : 'text-mono-gray-300'}`}>
                               {getCompetitorName(entry.userId)}

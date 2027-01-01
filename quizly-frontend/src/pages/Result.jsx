@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useLocation, useParams, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiAward, FiTrendingUp, FiArrowRight, FiBookOpen, FiGrid, FiActivity } from 'react-icons/fi';
+import { FiAward, FiTrendingUp, FiBookOpen, FiGrid, FiActivity } from 'react-icons/fi';
 import api from '../api/axios';
 
 const Result = () => {
@@ -9,67 +9,52 @@ const Result = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // State
-  const [result, setResult] = useState(null);
-  const [quizTitle, setQuizTitle] = useState('Quiz Completion');
-  const [loading, setLoading] = useState(true);
+  const navState = location.state;
+  const [result, setResult] = useState(() => navState?.resultData || null);
+  const [quizTitle, setQuizTitle] = useState(() => navState?.quizTitle || 'Quiz Completion');
+  const [loading, setLoading] = useState(() => !(navState?.resultData) && Boolean(attemptId && attemptId !== 'summary'));
 
   useEffect(() => {
-    // 1. Try to load from navigation state first
-    if (location.state?.resultData) {
-      setResult(location.state.resultData);
-      setQuizTitle(location.state.quizTitle || 'Quiz');
-      setLoading(false);
+    if (navState?.resultData || !attemptId || attemptId === 'summary') {
+      return;
     }
-    // 2. Otherwise load attempt from API if attemptId is a valid number
-    else if (attemptId && attemptId !== 'summary') {
-      fetchAttemptResult(attemptId);
-    } else {
-      // Fallback
-      setLoading(false);
-    }
-  }, [attemptId, location]);
-
-  const fetchAttemptResult = async (id) => {
-    try {
-      // Fetch specific attempt
-      const attemptResponse = await api.get(`/api/attempts/${id}`);
-      const attempt = attemptResponse.data;
-
-      // Calculate percentage
-      const score = attempt.score;
-      const total = attempt.totalQuestions;
-      const percentage = total > 0 ? (score / total) * 100 : 0;
-
-      // Determine feedback based on percent (mirroring backend logic)
-      let feedback = '';
-      if (percentage >= 80) feedback = "Excellent! Great job!";
-      else if (percentage >= 60) feedback = "Good work! Keep practicing!";
-      else if (percentage >= 40) feedback = "Fair attempt. Review the material and try again.";
-      else feedback = "Need more practice. Don't give up!";
-
-      setResult({
-        score,
-        totalQuestions: total,
-        percentage,
-        feedback
-      });
-
-      // Try to fetch quiz title
+    let cancelled = false;
+    const fetchAttemptResult = async (id) => {
       try {
-        const quizResponse = await api.get(`/api/quizzes/${attempt.quizId}`);
-        setQuizTitle(quizResponse.data.title);
-      } catch (err) {
-        console.error('Quiz details not available', err);
-        setQuizTitle(`Quiz #${attempt.quizId}`);
-      }
+        const attemptResponse = await api.get(`/api/attempts/${id}`);
+        const attempt = attemptResponse.data;
+        const score = attempt.score;
+        const total = attempt.totalQuestions;
+        const percentage = total > 0 ? (score / total) * 100 : 0;
 
-      setLoading(false);
-    } catch (error) {
-      console.error('Error loading attempt result:', error);
-      setLoading(false);
-    }
-  };
+        let feedback = '';
+        if (percentage >= 80) feedback = 'Excellent! Great job!';
+        else if (percentage >= 60) feedback = 'Good work! Keep practicing!';
+        else if (percentage >= 40) feedback = 'Fair attempt. Review the material and try again.';
+        else feedback = "Need more practice. Don't give up!";
+
+        if (!cancelled) {
+          setResult({ score, totalQuestions: total, percentage, feedback });
+        }
+
+        try {
+          const quizResponse = await api.get(`/api/quizzes/${attempt.quizId}`);
+          if (!cancelled) setQuizTitle(quizResponse.data.title);
+        } catch (err) {
+          console.error('Quiz details not available', err);
+          if (!cancelled) setQuizTitle(`Quiz #${attempt.quizId}`);
+        }
+      } catch (error) {
+        console.error('Error loading attempt result:', error);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    fetchAttemptResult(attemptId);
+    return () => {
+      cancelled = true;
+    };
+  }, [attemptId, navState]);
 
   if (loading) {
     return (
@@ -94,8 +79,7 @@ const Result = () => {
     );
   }
 
-  const roundedPercentage = Math.round(result.percentage);
-  const strokeDashoffset = 280 - (280 * roundedPercentage) / 100;
+  const roundedPercentage = Number.isFinite(result.percentage) ? Math.round(result.percentage) : 0;
 
   return (
       <div className="min-h-screen pt-28 pb-20 px-6 sm:px-8 bg-black mono-grid-bg">

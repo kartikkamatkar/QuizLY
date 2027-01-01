@@ -34,47 +34,53 @@ data:
     spring.cloud.gateway.routes[0].id=auth-service
     spring.cloud.gateway.routes[0].uri=lb://auth-service
     spring.cloud.gateway.routes[0].predicates[0]=Path=/auth/**
-    spring.cloud.gateway.routes[1].id=quiz-service-questions
-    spring.cloud.gateway.routes[1].uri=lb://quiz-service
-    spring.cloud.gateway.routes[1].predicates[0]=Path=/api/questions/**
-    spring.cloud.gateway.routes[2].id=quiz-service-quizzes
-    spring.cloud.gateway.routes[2].uri=lb://quiz-service
-    spring.cloud.gateway.routes[2].predicates[0]=Path=/api/quizzes/**
-    spring.cloud.gateway.routes[3].id=ai-service-route
-    spring.cloud.gateway.routes[3].uri=lb://ai-service
-    spring.cloud.gateway.routes[3].predicates[0]=Path=/api/ai/**
-    spring.cloud.gateway.routes[4].id=attempt-service
-    spring.cloud.gateway.routes[4].uri=lb://attempt-service
-    spring.cloud.gateway.routes[4].predicates[0]=Path=/api/attempts/**
-    spring.cloud.gateway.routes[5].id=competition-service
-    spring.cloud.gateway.routes[5].uri=lb://competition-service
-    spring.cloud.gateway.routes[5].predicates[0]=Path=/api/competitions/**
-    spring.cloud.gateway.routes[6].id=competition-websocket
-    spring.cloud.gateway.routes[6].uri=lb://competition-service
-    spring.cloud.gateway.routes[6].predicates[0]=Path=/ws/**
-    spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOriginPatterns=*
+    spring.cloud.gateway.routes[1].id=auth-service-admin
+    spring.cloud.gateway.routes[1].uri=lb://auth-service
+    spring.cloud.gateway.routes[1].predicates[0]=Path=/api/admin/**
+    spring.cloud.gateway.routes[2].id=auth-service-user
+    spring.cloud.gateway.routes[2].uri=lb://auth-service
+    spring.cloud.gateway.routes[2].predicates[0]=Path=/api/user/**
+    spring.cloud.gateway.routes[3].id=quiz-service-questions
+    spring.cloud.gateway.routes[3].uri=lb://quiz-service
+    spring.cloud.gateway.routes[3].predicates[0]=Path=/api/questions/**
+    spring.cloud.gateway.routes[4].id=quiz-service-quizzes
+    spring.cloud.gateway.routes[4].uri=lb://quiz-service
+    spring.cloud.gateway.routes[4].predicates[0]=Path=/api/quizzes/**
+    spring.cloud.gateway.routes[5].id=ai-service-route
+    spring.cloud.gateway.routes[5].uri=lb://ai-service
+    spring.cloud.gateway.routes[5].predicates[0]=Path=/api/ai/**
+    spring.cloud.gateway.routes[6].id=attempt-service
+    spring.cloud.gateway.routes[6].uri=lb://attempt-service
+    spring.cloud.gateway.routes[6].predicates[0]=Path=/api/attempts/**
+    spring.cloud.gateway.routes[7].id=competition-service
+    spring.cloud.gateway.routes[7].uri=lb://competition-service
+    spring.cloud.gateway.routes[7].predicates[0]=Path=/api/competitions/**
+    spring.cloud.gateway.routes[8].id=competition-websocket
+    spring.cloud.gateway.routes[8].uri=lb://competition-service
+    spring.cloud.gateway.routes[8].predicates[0]=Path=/ws/**
+    spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOriginPatterns=${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://quizly.local}
     spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedMethods=GET,POST,PUT,DELETE,OPTIONS
     spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedHeaders=*
     spring.cloud.gateway.globalcors.cors-configurations.[/**].allowCredentials=true
-    jwt.secret=mydevsecretmydevsecretmydevsecret1234567890
+    jwt.secret=${JWT_SECRET}
 
   auth-service.properties: |
     server.port=9090
     spring.datasource.url=jdbc:postgresql://postgres:5432/auth_core
     spring.datasource.username=postgres
-    spring.datasource.password=postgresql
+    spring.datasource.password=${SPRING_DATASOURCE_PASSWORD}
     spring.datasource.driver-class-name=org.postgresql.Driver
     spring.jpa.hibernate.ddl-auto=update
-    spring.jpa.show-sql=true
+    spring.jpa.show-sql=false
     spring.data.redis.host=redis
     spring.data.redis.port=6379
     spring.mail.host=smtp.gmail.com
     spring.mail.port=587
-    spring.mail.username=kartikkamatkar98@gmail.com
-    spring.mail.password=krthbyifxuparwlo
+    spring.mail.username=${MAIL_USERNAME:}
+    spring.mail.password=${MAIL_PASSWORD:}
     spring.mail.properties.mail.smtp.auth=true
     spring.mail.properties.mail.smtp.starttls.enable=true
-    jwt.secret=mydevsecretmydevsecretmydevsecret1234567890
+    jwt.secret=${JWT_SECRET}
 
   quiz-service.properties: |
     server.port=6060

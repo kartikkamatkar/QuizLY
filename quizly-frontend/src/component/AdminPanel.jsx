@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiPlus, FiTrash2, FiLink, FiBookOpen, FiHelpCircle, FiClock, FiCheck, FiAlertTriangle } from 'react-icons/fi';
+import { FiPlus, FiTrash2, FiLink, FiBookOpen, FiClock, FiCheck, FiAlertTriangle } from 'react-icons/fi';
 import api from '../api/axios';
 
 const AdminPanel = () => {
@@ -41,11 +41,6 @@ const AdminPanel = () => {
   const categories = ['JAVA', 'SPRING', 'REACT', 'DSA', 'DBMS', 'OS', 'CN', 'APTITUDE'];
   const difficulties = ['EASY', 'MEDIUM', 'HARD'];
 
-  useEffect(() => {
-    fetchQuizzes();
-    fetchQuestions();
-  }, []);
-
   const fetchQuizzes = async () => {
     try {
       const response = await api.get('/api/quizzes');
@@ -68,6 +63,27 @@ const AdminPanel = () => {
       console.error('Error fetching questions:', err);
     }
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadInitial = async () => {
+      try {
+        const [quizRes, questionRes] = await Promise.all([
+          api.get('/api/quizzes'),
+          api.get('/api/questions?page=0&size=100'),
+        ]);
+        if (cancelled) return;
+        setQuizzes(quizRes.data);
+        setQuestions(questionRes.data?.content || []);
+      } catch (err) {
+        console.error('Error loading admin data:', err);
+      }
+    };
+    loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Quiz submission
   const handleCreateQuiz = async (e) => {
@@ -172,7 +188,7 @@ const AdminPanel = () => {
       await api.delete(`/api/quizzes/${id}`);
       setSuccess('Quiz deleted successfully.');
       fetchQuizzes();
-    } catch (err) {
+    } catch {
       setError('Failed to delete quiz.');
     }
   };
@@ -183,7 +199,7 @@ const AdminPanel = () => {
       await api.delete(`/api/questions/${id}`);
       setSuccess('Question deleted successfully.');
       fetchQuestions();
-    } catch (err) {
+    } catch {
       setError('Failed to delete question.');
     }
   };
@@ -666,24 +682,6 @@ const AdminPanel = () => {
               </div>
           )}
         </div>
-
-        {/* Custom scrollbar styles */}
-        <style jsx>{`
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 6px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-track {
-          background: #1a1a1a;
-          border-radius: 10px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: #333;
-          border-radius: 10px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: #555;
-        }
-      `}</style>
       </div>
   );
 };

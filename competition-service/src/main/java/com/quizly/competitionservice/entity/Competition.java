@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "competitions", indexes = {
-    @Index(name = "idx_room_code", columnList = "roomCode", unique = true)
+    @Index(name = "idx_room_code", columnList = "room_code", unique = true)
 })
 public class Competition {
 

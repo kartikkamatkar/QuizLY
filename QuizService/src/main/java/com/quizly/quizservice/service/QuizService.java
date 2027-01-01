@@ -1,5 +1,6 @@
 package com.quizly.quizservice.service;
 
+import com.quizly.quizservice.client.AttemptClient;
 import com.quizly.quizservice.dto.*;
 import com.quizly.quizservice.entity.Question;
 import com.quizly.quizservice.entity.Quiz;
@@ -8,28 +9,31 @@ import com.quizly.quizservice.enums.Difficulty;
 import com.quizly.quizservice.mapper.QuizMapper;
 import com.quizly.quizservice.repository.QuestionRepository;
 import com.quizly.quizservice.repository.QuizRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import com.quizly.quizservice.client.AttemptClient;
 
+import java.util.Collections;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Map;
+import java.util.NoSuchElementException;
 
 @Service
 public class QuizService {
+
+    private static final Logger log = LoggerFactory.getLogger(QuizService.class);
 
     private final QuizMapper quizMapper;
     private final QuestionRepository questionRepository;
     private final QuizRepository quizRepository;
     private final AttemptClient attemptClient;
 
-    public QuizService(
-            QuizRepository quizRepository,
-            QuizMapper quizMapper,
-            QuestionRepository questionRepository,
-            AttemptClient attemptClient) {
-
+    public QuizService(QuizRepository quizRepository,
+                       QuizMapper quizMapper,
+                       QuestionRepository questionRepository,
+                       AttemptClient attemptClient) {
         this.quizRepository = quizRepository;
         this.quizMapper = quizMapper;
         this.questionRepository = questionRepository;
@@ -44,22 +48,24 @@ public class QuizService {
     }
 
     public List<QuizResponse> getAllQuizzes() {
-        return quizRepository.findAll().stream().map(quizMapper::toResponse).collect(Collectors.toList());
+        return quizRepository.findAll().stream().map(quizMapper::toResponse).toList();
     }
 
     public QuizResponse getQuizById(Long id) {
-        Quiz quiz = quizRepository.findById(id).orElseThrow(() -> new RuntimeException("Quiz not found"));
+        Quiz quiz = quizRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Quiz not found"));
         return quizMapper.toResponse(quiz);
     }
 
     public void deleteQuiz(Long id) {
-        Quiz quiz = quizRepository.findById(id).orElseThrow(() -> new RuntimeException("Quiz not found"));
+        Quiz quiz = quizRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Quiz not found"));
         quizRepository.delete(quiz);
     }
 
     public StartQuizResponse startQuiz(Long quizId) {
         Quiz quiz = quizRepository.findById(quizId)
-                .orElseThrow(() -> new RuntimeException("Quiz not found"));
+                .orElseThrow(() -> new NoSuchElementException("Quiz not found"));
 
         List<QuestionResponse> questions = questionRepository.findByQuizId(quizId)
                 .stream()
@@ -70,7 +76,6 @@ public class QuizService {
         response.setQuizId(quiz.getId());
         response.setTitle(quiz.getTitle());
         response.setQuestions(questions);
-
         return response;
     }
 
@@ -82,11 +87,15 @@ public class QuizService {
     }
 
     public Page<QuestionResponse> getAllQuestions(int page, int size) {
-        return questionRepository.findAll(PageRequest.of(page, size)).map(quizMapper::toResponse);
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        return questionRepository.findAll(PageRequest.of(safePage, safeSize))
+                .map(quizMapper::toResponse);
     }
 
     public QuestionResponse getQuestionById(Long id) {
-        Question question = questionRepository.findById(id).orElseThrow(() -> new RuntimeException("Question not found"));
+        Question question = questionRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Question not found"));
         return quizMapper.toResponse(question);
     }
 
@@ -103,7 +112,8 @@ public class QuizService {
     }
 
     public QuestionResponse updateQuestion(Long id, QuestionRequest request) {
-        Question question = questionRepository.findById(id).orElseThrow(() -> new RuntimeException("Question not found"));
+        Question question = questionRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Question not found"));
         question.setQuestion(request.getQuestion());
         question.setOptionA(request.getOptionA());
         question.setOptionB(request.getOptionB());
@@ -113,53 +123,56 @@ public class QuizService {
         question.setTopic(request.getTopic());
         question.setCategory(request.getCategory());
         question.setDifficulty(request.getDifficulty());
-        Question updatedQuestion = questionRepository.save(question);
-        return quizMapper.toResponse(updatedQuestion);
+        return quizMapper.toResponse(questionRepository.save(question));
     }
 
     public void deleteQuestion(Long id) {
-        Question question = questionRepository.findById(id).orElseThrow(() -> new RuntimeException("Question not found"));
+        Question question = questionRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Question not found"));
         questionRepository.delete(question);
     }
 
     public void addQuestionToQuiz(Long quizId, Long questionId) {
         Quiz quiz = quizRepository.findById(quizId)
-                .orElseThrow(() -> new RuntimeException("Quiz not found"));
-
+                .orElseThrow(() -> new NoSuchElementException("Quiz not found"));
         Question question = questionRepository.findById(questionId)
-                .orElseThrow(() -> new RuntimeException("Question not found"));
+                .orElseThrow(() -> new NoSuchElementException("Question not found"));
 
         question.setQuiz(quiz);
         questionRepository.save(question);
     }
 
     public List<QuestionResponse> getQuizQuestions(Long quizId) {
-        return questionRepository.findByQuizId(quizId)
-                .stream()
-                .map(quizMapper::toResponse)
-                .toList();
+        return getQuestionsByQuizId(quizId);
     }
 
-    // CORRECTED submitQuiz method
     public SubmitQuizResponse submitQuiz(SubmitQuizRequest request) {
-        // First, get all questions for this quiz
-        List<Question> questions = questionRepository.findByQuizId(request.getQuizId());
-
-        if (questions.isEmpty()) {
-            throw new RuntimeException("No questions found for this quiz");
+        if (request == null || request.getQuizId() == null) {
+            throw new IllegalArgumentException("quizId is required");
+        }
+        if (request.getUserId() == null) {
+            throw new IllegalArgumentException("userId is required");
+        }
+        if (!quizRepository.existsById(request.getQuizId())) {
+            throw new NoSuchElementException("Quiz not found");
         }
 
-        // Calculate score
+        List<Question> questions = questionRepository.findByQuizId(request.getQuizId());
+        if (questions.isEmpty()) {
+            throw new IllegalStateException("No questions found for this quiz");
+        }
+
+        Map<Long, String> answers = request.getAnswers() != null ? request.getAnswers() : Collections.emptyMap();
         int score = 0;
         for (Question question : questions) {
-            String userAnswer = request.getAnswers().get(question.getId());
-
-            if (userAnswer != null && userAnswer.equalsIgnoreCase(question.getCorrectAnswer())) {
+            String userAnswer = answers.get(question.getId());
+            String correctAnswer = question.getCorrectAnswer();
+            if (userAnswer != null && correctAnswer != null
+                    && userAnswer.trim().equalsIgnoreCase(correctAnswer.trim())) {
                 score++;
             }
         }
 
-        // Create attempt request (to send to attempt service)
         AttemptRequest attempt = new AttemptRequest();
         attempt.setUserId(request.getUserId());
         attempt.setQuizId(request.getQuizId());
@@ -167,27 +180,21 @@ public class QuizService {
         attempt.setTotalQuestions(questions.size());
 
         try {
-
-            System.out.println("=== BEFORE CALL ===");
-
-            Object response = attemptClient.saveAttempt(attempt);
-
-            System.out.println("=== AFTER CALL ===");
-            System.out.println(response);
-
+            Object saved = attemptClient.saveAttempt(attempt);
+            log.info("Attempt recorded via attempt-service for userId={}, quizId={}: {}",
+                    request.getUserId(), request.getQuizId(), saved);
         } catch (Exception e) {
-
-            e.printStackTrace();
+            log.error("Failed to record attempt for userId={}, quizId={}: {}",
+                    request.getUserId(), request.getQuizId(), e.getMessage());
         }
 
         SubmitQuizResponse response = new SubmitQuizResponse();
         response.setScore(score);
         response.setTotalQuestions(questions.size());
 
-        double percentage = ((double) score / questions.size()) * 100;
+        double percentage = ((double) score / questions.size()) * 100.0;
         response.setPercentage(percentage);
 
-        // Optional: Add feedback
         if (percentage >= 80) {
             response.setFeedback("Excellent! Great job!");
         } else if (percentage >= 60) {

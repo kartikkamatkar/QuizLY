@@ -6,6 +6,7 @@ import com.quizly.quizservice.dto.QuestionRequest;
 import com.quizly.quizservice.enums.Category;
 import com.quizly.quizservice.enums.Difficulty;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.stereotype.Service;
 
@@ -24,6 +25,11 @@ public class AiService {
     }
 
     public List<QuestionRequest> generateQuestions(String topic, String category, String difficulty, int count) {
+        // Validate enums BEFORE spending an LLM call
+        Category parsedCategory = Category.valueOf(category.trim().toUpperCase());
+        Difficulty parsedDifficulty = Difficulty.valueOf(difficulty.trim().toUpperCase());
+        int safeCount = Math.max(1, Math.min(count, 25));
+
         String systemText = """
                 You are an expert quiz question generator.
                 Generate %d quiz questions about the topic '%s' in the category '%s' at a '%s' difficulty.
@@ -35,35 +41,35 @@ public class AiService {
                 - optionD (fourth option)
                 - correctAnswer (MUST match the EXACT value of one of the options)
                 - topic (topic name)
-                
-                Do not include markdown tags like ```json in the output. Just return raw JSON.
-                """.formatted(count, topic, category, difficulty);
 
-        Prompt prompt = new Prompt(systemText);
-        String response = chatModel.call(prompt).getResult().getOutput().getText();
+                Do not include markdown tags like ```json in the output. Just return raw JSON.
+                """.formatted(safeCount, topic, parsedCategory.name(), parsedDifficulty.name());
+
+        String response = extractText(chatModel.call(new Prompt(systemText)));
 
         try {
-            // Strip markdown block tags if LLM wraps it
-            if (response.contains("```")) {
-                response = response.substring(response.indexOf("["));
-                response = response.substring(0, response.lastIndexOf("]") + 1);
+            int start = response.indexOf("[");
+            int end = response.lastIndexOf("]");
+            if (start == -1 || end == -1 || end <= start) {
+                throw new IllegalStateException("AI response did not contain a valid JSON array");
             }
-            List<Map<String, Object>> rawList = objectMapper.readValue(response, new TypeReference<List<Map<String, Object>>>() {});
+            String json = response.substring(start, end + 1);
+            List<Map<String, Object>> rawList = objectMapper.readValue(json, new TypeReference<>() {});
             return rawList.stream().map(map -> {
                 QuestionRequest req = new QuestionRequest();
-                req.setQuestion((String) map.get("question"));
-                req.setOptionA((String) map.get("optionA"));
-                req.setOptionB((String) map.get("optionB"));
-                req.setOptionC((String) map.get("optionC"));
-                req.setOptionD((String) map.get("optionD"));
-                req.setCorrectAnswer((String) map.get("correctAnswer"));
-                req.setTopic((String) map.get("topic"));
-                req.setCategory(Category.valueOf(category.toUpperCase()));
-                req.setDifficulty(Difficulty.valueOf(difficulty.toUpperCase()));
+                req.setQuestion(asString(map.get("question")));
+                req.setOptionA(asString(map.get("optionA")));
+                req.setOptionB(asString(map.get("optionB")));
+                req.setOptionC(asString(map.get("optionC")));
+                req.setOptionD(asString(map.get("optionD")));
+                req.setCorrectAnswer(asString(map.get("correctAnswer")));
+                req.setTopic(asString(map.get("topic")));
+                req.setCategory(parsedCategory);
+                req.setDifficulty(parsedDifficulty);
                 return req;
             }).toList();
         } catch (Exception e) {
-            throw new RuntimeException("Failed to generate questions using AI: " + e.getMessage(), e);
+            throw new IllegalStateException("Failed to generate questions using AI", e);
         }
     }
 
@@ -73,7 +79,19 @@ public class AiService {
                 The options were: %s.
                 Provide a clear, brief, and educational explanation suitable for software engineers.
                 """.formatted(question, correctAnswer, options);
-        Prompt prompt = new Prompt(systemText);
-        return chatModel.call(prompt).getResult().getOutput().getText();
+        return extractText(chatModel.call(new Prompt(systemText)));
+    }
+
+    private String extractText(ChatResponse response) {
+        if (response == null || response.getResult() == null
+                || response.getResult().getOutput() == null
+                || response.getResult().getOutput().getText() == null) {
+            throw new IllegalStateException("AI model returned an empty response");
+        }
+        return response.getResult().getOutput().getText();
+    }
+
+    private String asString(Object value) {
+        return value != null ? String.valueOf(value) : "";
     }
 }

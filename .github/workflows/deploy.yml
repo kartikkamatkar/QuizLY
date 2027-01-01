@@ -22,6 +22,7 @@ jobs:
           - QuizService
           - attemptservice
           - competition-service
+          - ai-service
 
     steps:
       - name: Checkout Code
@@ -45,9 +46,31 @@ jobs:
             mvn clean test
           fi
 
+  build-frontend:
+    name: Build & Lint React Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: quizly-frontend/package-lock.json
+
+      - name: Install Dependencies
+        working-directory: quizly-frontend
+        run: npm ci
+
+      - name: Build Frontend
+        working-directory: quizly-frontend
+        run: npm run build
+
   publish-docker-images:
     name: Build & Publish Docker Images
-    needs: build-and-test
+    needs: [build-and-test, build-frontend]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     strategy:
@@ -60,6 +83,7 @@ jobs:
           - QuizService
           - attemptservice
           - competition-service
+          - ai-service
         include:
           - service: config-server
             image_name: quizly-config-server
@@ -75,6 +99,8 @@ jobs:
             image_name: quizly-attempt-service
           - service: competition-service
             image_name: quizly-competition-service
+          - service: ai-service
+            image_name: quizly-ai-service
 
     steps:
       - name: Checkout Code

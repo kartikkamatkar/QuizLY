@@ -295,7 +295,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: quizly-secrets
-                  key: jwt-secret
+                  key: openai-api-key
           envFrom:
             - configMapRef:
                 name: quizly-configmap

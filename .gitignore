@@ -6,6 +6,8 @@ target/
 # Node
 node_modules/
 dist/
+dist-ssr/
+.vite/
 
 # IDE
 .idea/
@@ -15,16 +17,16 @@ dist/
 # Logs
 *.log
 
-# Env
+# Environment / Secrets
 .env
-.env
-.idea/
-*.log
+.env.local
+.env.*.local
 
-target/
-node_modules/
-*.jar
-# Docker
+# Docker data volumes
 postgres_data/
 redis_data/
 elasticsearch_data/
+
+# OS
+.DS_Store
+Thumbs.db

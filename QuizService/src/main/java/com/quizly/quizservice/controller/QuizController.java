@@ -22,7 +22,7 @@ public class QuizController {
 
     // QUIZ APIs
     @PostMapping("/quizzes")
-    public QuizResponse createQuiz(@RequestBody QuizRequest request) {
+    public QuizResponse createQuiz(@Valid @RequestBody QuizRequest request) {
         return quizService.createQuiz(request);
     }
 
@@ -107,7 +107,7 @@ public class QuizController {
 
     @PostMapping("/quizzes/submit")
     public SubmitQuizResponse submitQuiz(
-            @RequestBody SubmitQuizRequest request) {
+            @Valid @RequestBody SubmitQuizRequest request) {
 
         return quizService.submitQuiz(request);
     }

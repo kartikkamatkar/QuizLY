@@ -6,14 +6,19 @@ import com.quizly.aiservice.dto.LearningPathRequest;
 import com.quizly.aiservice.service.AiExplanationService;
 import com.quizly.aiservice.service.AiLearningAssistantService;
 import com.quizly.aiservice.service.AnalyticsService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/ai")
 public class AiAssistantController {
+
+    private static final Logger log = LoggerFactory.getLogger(AiAssistantController.class);
 
     private final AiExplanationService explanationService;
     private final AiLearningAssistantService learningAssistantService;
@@ -27,54 +32,60 @@ public class AiAssistantController {
         this.analyticsService = analyticsService;
     }
 
-    // 1. Generate explanation for an answer selection
     @PostMapping("/explain")
     public ResponseEntity<?> explainAnswer(@RequestBody ExplanationRequest request) {
         try {
             String explanation = explanationService.explainAnswer(request);
             return ResponseEntity.ok(Map.of("explanation", explanation));
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("Explanation generation failed: " + e.getMessage());
+            log.error("Explanation generation failed", e);
+            return ResponseEntity.status(500).body("Explanation generation failed");
         }
     }
 
-    // 2. Chatbot Learning Assistant (RAG context-aware chat)
     @PostMapping("/chat")
     public ResponseEntity<?> askAssistant(@RequestBody ChatRequest request) {
+        if (request == null || request.getMessage() == null || request.getMessage().isBlank()) {
+            return ResponseEntity.badRequest().body("Message must not be empty");
+        }
         try {
             String response = learningAssistantService.askAssistant(request.getUserId(), request.getMessage());
-            return ResponseEntity.ok(Map.of(
-                "userId", request.getUserId(),
-                "response", response
-            ));
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("userId", request.getUserId());
+            result.put("response", response);
+            return ResponseEntity.ok(result);
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("Assistant query failed: " + e.getMessage());
+            log.error("Assistant query failed", e);
+            return ResponseEntity.status(500).body("Assistant query failed");
         }
     }
 
-    // 3. Generate a structured learning timeline
     @PostMapping("/learning-path")
     public ResponseEntity<?> generateLearningPath(@RequestBody LearningPathRequest request) {
+        if (request == null || request.getTopicInterest() == null || request.getTopicInterest().isBlank()) {
+            return ResponseEntity.badRequest().body("topicInterest must not be empty");
+        }
         try {
-            String timeline = learningAssistantService.generateLearningPath(request.getUserId(), request.getTopicInterest());
-            return ResponseEntity.ok(Map.of(
-                "userId", request.getUserId(),
-                "topicInterest", request.getTopicInterest(),
-                "learningPath", timeline
-            ));
+            String timeline = learningAssistantService.generateLearningPath(
+                    request.getUserId(), request.getTopicInterest());
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("userId", request.getUserId());
+            result.put("topicInterest", request.getTopicInterest());
+            result.put("learningPath", timeline);
+            return ResponseEntity.ok(result);
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("Failed to generate learning path: " + e.getMessage());
+            log.error("Failed to generate learning path", e);
+            return ResponseEntity.status(500).body("Failed to generate learning path");
         }
     }
 
-    // 4. Scrapes user attempts history to calculate weak topics and dynamic recommendations
     @GetMapping("/analytics/recommendations/{userId}")
     public ResponseEntity<?> getRecommendations(@PathVariable Long userId) {
         try {
-            Map<String, Object> results = analyticsService.getWeakTopicsAndRecommendations(userId);
-            return ResponseEntity.ok(results);
+            return ResponseEntity.ok(analyticsService.getWeakTopicsAndRecommendations(userId));
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("Failed to compute recommendations: " + e.getMessage());
+            log.error("Failed to compute recommendations for userId={}", userId, e);
+            return ResponseEntity.status(500).body("Failed to compute recommendations");
         }
     }
 }
